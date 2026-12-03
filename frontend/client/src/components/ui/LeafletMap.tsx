@@ -40,7 +40,6 @@ import {
 } from "@/lib/splc-hate-map";
 import {
   fbiStateGrayReason,
-  fbiStatePopupHtml,
   fbiStateSelectionHtml,
   formatFbiRate,
   type FbiStateOffenseLayer,
@@ -698,6 +697,7 @@ export default function LeafletMap({
     !politicalDistrictsActive;
 
   const mapRef = useRef<LeafletMapType | null>(null);
+  const stateOutlineRef = useRef<L.GeoJSON | null>(null);
   const choroplethLayerRef = useRef<L.GeoJSON | null>(null);
   const choroplethRendererRef = useRef<L.Renderer | null>(null);
   const choroplethLegendRef = useRef<L.Control | null>(null);
@@ -1888,7 +1888,7 @@ export default function LeafletMap({
   ]);
 
   // State outlines sit above the choropleth and receive the click. Read the
-  // latest layer here so that click still opens the state popup.
+  // latest layer here so a click updates the corner legend instead of zooming.
   const fbiClickRef = useRef<{
     layer: FbiStateOffenseLayer | null;
     byGeoid: Record<string, FbiStateOffenseSummary>;
@@ -2147,7 +2147,13 @@ export default function LeafletMap({
   useEffect(() => {
     setFbiSelectedGeoid(null);
     mapRef.current?.closePopup();
-  }, [fbiStateLayer?.id]);
+    if (!fbiStateLayer) {
+      stateOutlineRef.current?.eachLayer((outline) => {
+        (outline as L.Path).unbindPopup();
+        (outline as L.Path).closePopup();
+      });
+    }
+  }, [fbiStateLayer]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -2382,6 +2388,7 @@ export default function LeafletMap({
       if (pinDropMode) {
         return;
       }
+      (layer as L.Path).unbindPopup();
       const fbi = fbiClickRef.current;
       if (fbi.layer) {
         if (e.originalEvent) L.DomEvent.stop(e.originalEvent);
@@ -2390,24 +2397,8 @@ export default function LeafletMap({
           (feature as { id?: unknown }).id ?? feature.properties?.GEOID ?? ""
         ).padStart(2, "0");
         if (!geoid || geoid === "00") return;
-        const alreadySelected = fbiSelectedRef.current === geoid;
-        setFbiSelectedGeoid(alreadySelected ? null : geoid);
-        if (alreadySelected) {
-          mapRef.current?.closePopup();
-          return;
-        }
-        const summary = fbi.byGeoid[geoid] ?? null;
-        (layer as L.Path)
-          .bindPopup(
-            fbiStatePopupHtml({
-              summary,
-              year: fbi.year,
-              nationalRate: fbi.nationalRate,
-              layer: fbi.layer,
-            }),
-            { maxWidth: 280, autoPan: true }
-          )
-          .openPopup();
+        setFbiSelectedGeoid((current) => (current === geoid ? null : geoid));
+        mapRef.current?.closePopup();
         return;
       }
       // stop bubbling to map click handler
@@ -2524,7 +2515,12 @@ export default function LeafletMap({
           ))}
 
         {contig48 && (
-          <GeoJSON data={contig48 as any} style={outlineStyle} onEachFeature={onEachState} />
+          <GeoJSON
+            ref={stateOutlineRef}
+            data={contig48 as any}
+            style={outlineStyle}
+            onEachFeature={onEachState}
+          />
         )}
 
         {pins.map((pin) => (
