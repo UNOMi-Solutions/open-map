@@ -37,6 +37,11 @@ import {
   HEALTH_WIRED_LAYER_IDS,
 } from "@/lib/health-places";
 import { SPLC_LAYER_IDS } from "@/lib/splc-hate-map";
+import { SHOPLIFTING_LAYER_ID, SHOPLIFTING_LAYER_IDS } from "@/lib/shoplifting";
+import { RAPE_LAYER_ID, RAPE_LAYER_IDS } from "@/lib/rape";
+import { HUMAN_TRAFFICKING_LAYER_ID, HUMAN_TRAFFICKING_LAYER_IDS } from "@/lib/humanTrafficking";
+import { SUICIDE_FIREARM_LAYER_ID, SUICIDE_LAYER_ID, SUICIDE_LAYER_IDS } from "@/lib/suicide";
+import { KIDNAPPINGS_LAYER_ID } from "@/lib/kidnappings";
 import { NASA_PREFIX } from "@/lib/nasaLayers";
 import {
   INCIDENT_FILTER_PREFIXES,
@@ -56,6 +61,15 @@ import {
 } from "@/lib/timeline";
 import MapTimeline, { type TimelineTrack } from "@/components/ui/MapTimeline";
 import MonetagAd from "@/components/ads/MonetagAd";
+
+/** State-level choropleths plus the suicide county layer; only one colored layer can show at a time. */
+const STATE_CHOROPLETH_LAYER_IDS = new Set<string>([
+  ...Array.from(SPLC_LAYER_IDS),
+  ...Array.from(SHOPLIFTING_LAYER_IDS),
+  ...Array.from(RAPE_LAYER_IDS),
+  ...Array.from(HUMAN_TRAFFICKING_LAYER_IDS),
+  ...Array.from(SUICIDE_LAYER_IDS),
+]);
 
 /** Header label for a dataset that does not name itself: "oil-spills" -> "Oil Spills". */
 const timelineLabel = (datasetId: string) =>
@@ -478,12 +492,15 @@ export default function MainPage() {
   };
 
   const handleLayerToggle = (layerId: string, checked: boolean) => {
-    if (SPLC_LAYER_IDS.has(layerId)) {
+    const keepNonColored = (id: string) =>
+      !HEALTH_ALL_LAYER_IDS.has(id) &&
+      !STATE_CHOROPLETH_LAYER_IDS.has(id) &&
+      !ECONOMICS_LAYER_IDS.has(id);
+
+    if (STATE_CHOROPLETH_LAYER_IDS.has(layerId)) {
       if (checked) {
         setSelectedLayers((prev) => [
-          ...prev.filter(
-            (id) => !HEALTH_ALL_LAYER_IDS.has(id) && !SPLC_LAYER_IDS.has(id) && !ECONOMICS_LAYER_IDS.has(id)
-          ),
+          ...prev.filter(keepNonColored),
           layerId,
         ]);
         setHealthMetricId(null);
@@ -499,9 +516,7 @@ export default function MainPage() {
     if (ECONOMICS_LAYER_IDS.has(layerId)) {
       if (checked) {
         setSelectedLayers((prev) => [
-          ...prev.filter(
-            (id) => !HEALTH_ALL_LAYER_IDS.has(id) && !SPLC_LAYER_IDS.has(id) && !ECONOMICS_LAYER_IDS.has(id)
-          ),
+          ...prev.filter(keepNonColored),
           layerId,
         ]);
         setHealthMetricId(null);
@@ -517,9 +532,7 @@ export default function MainPage() {
     if (HEALTH_ALL_LAYER_IDS.has(layerId)) {
       if (checked) {
         setSelectedLayers((prev) => [
-          ...prev.filter(
-            (id) => !HEALTH_ALL_LAYER_IDS.has(id) && !SPLC_LAYER_IDS.has(id) && !ECONOMICS_LAYER_IDS.has(id)
-          ),
+          ...prev.filter(keepNonColored),
           layerId,
         ]);
         if (HEALTH_WIRED_LAYER_IDS.has(layerId)) {
@@ -725,7 +738,7 @@ export default function MainPage() {
       );
     }
     setSelectedLayers((prev) =>
-      prev.filter((id) => !SPLC_LAYER_IDS.has(id) && !ECONOMICS_LAYER_IDS.has(id))
+      prev.filter((id) => !STATE_CHOROPLETH_LAYER_IDS.has(id) && !ECONOMICS_LAYER_IDS.has(id))
     );
   }, [selectedRaceCensusId, selectedAgeGroupId, selectedSexId, healthMetricId]);
 
@@ -735,7 +748,7 @@ export default function MainPage() {
       const next = !v;
       if (next) {
         setSelectedLayers((prev) =>
-          prev.filter((id) => !SPLC_LAYER_IDS.has(id) && !ECONOMICS_LAYER_IDS.has(id))
+          prev.filter((id) => !STATE_CHOROPLETH_LAYER_IDS.has(id) && !ECONOMICS_LAYER_IDS.has(id))
         );
       }
       return next;
@@ -1026,6 +1039,7 @@ export default function MainPage() {
                   showMissingPersonsData={showMissingPersonsData}
 
                   showMassShootings={selectedLayers.includes("mass-shootings")}
+                  showKidnappings={selectedLayers.includes(KIDNAPPINGS_LAYER_ID)}
 
                   showConsentAgeData={showConsentAgeData}
                   showArsonData={selectedLayers.includes("arson")}
@@ -1112,6 +1126,11 @@ export default function MainPage() {
                   povertyAvailableYears={povertyAvailableYears}
                   onPovertyDataMeta={handlePovertyDataMeta}
                   showSplcHateMap={selectedLayers.includes("most-racist")}
+                  showShopliftingMap={selectedLayers.includes(SHOPLIFTING_LAYER_ID)}
+                  showRapeMap={selectedLayers.includes(RAPE_LAYER_ID)}
+                  showHumanTraffickingMap={selectedLayers.includes(HUMAN_TRAFFICKING_LAYER_ID)}
+                  showSuicideMap={selectedLayers.includes(SUICIDE_LAYER_ID)}
+                  suicideFirearmOnly={selectedLayers.includes(SUICIDE_FIREARM_LAYER_ID)}
                   timelineRange={timelineRange}
                   onDateRangeChange={handleDatasetDateRangeChange}
                   timelineVisible={timelineTracks.length > 0}

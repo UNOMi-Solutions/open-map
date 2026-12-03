@@ -11,7 +11,8 @@
     "seed:user": "node scripts/seed-user.js",
     "seed:alpr": "node scripts/build-alpr-seed.js",
     "seed:mass-shootings": "node scripts/build-gva-mass-shootings-seed.js",
-    "seed:missing-persons": "node scripts/build-namus-missing-persons-seed.js"
+    "seed:missing-persons": "node scripts/build-namus-missing-persons-seed.js",
+    "seed:kidnappings": "node --use-system-ca scripts/build-nibrs-kidnappings-seed.js"
   },
   "repository": {
     "type": "git",

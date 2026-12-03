@@ -38,6 +38,17 @@ import {
   SPLC_HATE_MAP_LABEL,
   SPLC_HATE_MAP_SOURCE_CREDIT,
 } from "@/lib/splc-hate-map";
+import {
+  fbiStateGrayReason,
+  fbiStateSelectionHtml,
+  formatFbiRate,
+  type FbiStateOffenseResponse,
+  type FbiStateOffenseSummary,
+} from "@/lib/fbiStateOffenses";
+import { SHOPLIFTING_LAYER } from "@/lib/shoplifting";
+import { RAPE_LAYER } from "@/lib/rape";
+import { HUMAN_TRAFFICKING_LAYER } from "@/lib/humanTrafficking";
+import { FIPS_TO_STATE } from "@/lib/fips-to-state";
 import InsetMap from "./InsetMap";
 import * as turf from "@turf/turf";
 
@@ -48,6 +59,7 @@ import HomicideMarkers from "./HomicideMarkers";
 import OilSpillMarkers from "./OilSpillMarkers";
 import OilDrillingMarkers from "./OilDrillingMarkers";
 import MassShootingMarkers from "./MassShootingMarkers";
+import KidnappingMarkers from "./KidnappingMarkers";
 import HeartDiseaseMortalityMarkers from "./HeartDiseaseMortalityMarkers";
 // Air quality data
 import AirQualityMarkers from "./AirQualityMarkers";
@@ -66,6 +78,7 @@ import DamMarkers from "./DamMarkers";
 
 // Rural access to intercity transportation (BTS)
 import RuralAccessChoropleth from "./RuralAccessChoropleth";
+import SuicideChoropleth from "./SuicideChoropleth";
 
 // NASA satellite layers (GIBS) – one component for every NASA layer
 import NasaLayers from "./NasaLayers";
@@ -452,6 +465,9 @@ export default function LeafletMap({
   showMissingPersonsData = false,
 
   showMassShootings = false,
+  showKidnappings = false,
+  showSuicideMap = false,
+  suicideFirearmOnly = false,
 
   showConsentAgeData = false,
   showArsonData = false,
@@ -522,6 +538,9 @@ export default function LeafletMap({
   povertyAvailableYears = [],
   onPovertyDataMeta,
   showSplcHateMap = false,
+  showShopliftingMap = false,
+  showRapeMap = false,
+  showHumanTraffickingMap = false,
 
   timelineRange = null,
   onDateRangeChange,
@@ -557,6 +576,11 @@ export default function LeafletMap({
 
   /** Gun Violence Archive mass shootings, via The Trace's Data Hub */
   showMassShootings?: boolean;
+  /** FBI NIBRS kidnapping/abduction victims by agency (/api/v1/crime/kidnappings) */
+  showKidnappings?: boolean;
+  /** CDC suicide deaths per 100k by county (/api/v1/crime/suicideByCounty) */
+  showSuicideMap?: boolean;
+  suicideFirearmOnly?: boolean;
   showConsentAgeData?: boolean;
   showArsonData?: boolean;
   /** OpenStreetMap ALPR cameras, including Flock Safety */
@@ -636,6 +660,12 @@ export default function LeafletMap({
   onPovertyDataMeta?: (latestYear: number, availableYears: number[]) => void;
   /** SPLC Hate Map-derived group counts by state GEOID (/data/splc/by-state-geoid.json) */
   showSplcHateMap?: boolean;
+  /** FBI NIBRS shoplifting rate by state (/api/v1/crime/shopliftingByState) */
+  showShopliftingMap?: boolean;
+  /** FBI reported rape rate by state (/api/v1/crime/rapeByState) */
+  showRapeMap?: boolean;
+  /** FBI NIBRS human trafficking rate by state (/api/v1/crime/humanTraffickingByState) */
+  showHumanTraffickingMap?: boolean;
 
   timelineRange?: TimelineDateRange | null;
   onDateRangeChange: (datasetId: string, range: TimelineDateRange | null, meta?: TimelineDatasetMeta) => void;
@@ -647,6 +677,13 @@ export default function LeafletMap({
     politicalLayerIds.includes("red-blue-district") ||
     politicalLayerIds.includes("electoral-college") ||
     politicalLayerIds.includes("gerrymandering");
+  const fbiStateLayer = showShopliftingMap
+    ? SHOPLIFTING_LAYER
+    : showRapeMap
+      ? RAPE_LAYER
+      : showHumanTraffickingMap
+        ? HUMAN_TRAFFICKING_LAYER
+        : null;
   const choroplethVisible =
     (showChoropleth ||
       Boolean(healthMetricId) ||
@@ -654,7 +691,8 @@ export default function LeafletMap({
       showHighIncomeHouseholds ||
       showUnemployment ||
       showPoverty ||
-      showSplcHateMap) &&
+      showSplcHateMap ||
+      fbiStateLayer != null) &&
     !politicalDistrictsActive;
 
   const mapRef = useRef<LeafletMapType | null>(null);
@@ -662,6 +700,9 @@ export default function LeafletMap({
   const choroplethRendererRef = useRef<L.Renderer | null>(null);
   const choroplethLegendRef = useRef<L.Control | null>(null);
   const choroplethLegendElRef = useRef<HTMLDivElement | null>(null);
+  const [fbiSelectedGeoid, setFbiSelectedGeoid] = useState<string | null>(null);
+  const fbiSelectedRef = useRef<string | null>(null);
+  fbiSelectedRef.current = fbiSelectedGeoid;
   const suppressClear = useRef(false);
   const hasInitialFit = useRef(false);
   const isDefaultView = useRef(true);
@@ -721,6 +762,11 @@ export default function LeafletMap({
   const [splcByStateGeoid, setSplcByStateGeoid] = useState<
     Record<string, number> | null
   >(null);
+  /** Loaded FBI state offense responses, keyed by layer id */
+  const [fbiStateResponses, setFbiStateResponses] = useState<
+    Record<string, FbiStateOffenseResponse>
+  >({});
+  const fbiState = fbiStateLayer ? fbiStateResponses[fbiStateLayer.id] ?? null : null;
   const [mapReady, setMapReady] = useState(false);
   const setMapInstanceRef = useCallback((map: LeafletMapType | null) => {
     mapRef.current = map;
@@ -1435,6 +1481,37 @@ export default function LeafletMap({
     };
   }, [showSplcHateMap]);
 
+  /** FBI state offense layer: yearly totals, rate and coverage by state */
+  useEffect(() => {
+    if (!fbiStateLayer || fbiState) return;
+    let cancelled = false;
+    setLoading(true);
+    cachedApiGet<FbiStateOffenseResponse>(
+      `crime:${fbiStateLayer.endpoint}`,
+      `/api/v1/crime/${fbiStateLayer.endpoint}`,
+      CACHE_TTL.CRIME,
+    )
+      .then((data) => {
+        if (!cancelled)
+          setFbiStateResponses((prev) => ({ ...prev, [fbiStateLayer.id]: data }));
+      })
+      .catch((e) => console.error(`${fbiStateLayer.label} data load failed:`, e))
+      .finally(() => setLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [fbiStateLayer, fbiState]);
+
+  const fbiStateByGeoid = useMemo(() => {
+    const byGeoid: Record<string, FbiStateOffenseSummary> = {};
+    if (!fbiState) return byGeoid;
+    for (const [fips, state] of Object.entries(FIPS_TO_STATE)) {
+      const summary = fbiState.data?.[state];
+      if (summary) byGeoid[fips] = summary;
+    }
+    return byGeoid;
+  }, [fbiState]);
+
   /** Load choropleth polygons (counties topojson -> GeoJSON) */
   useEffect(() => {
     let cancelled = false;
@@ -1543,11 +1620,18 @@ export default function LeafletMap({
   }, [statesFC]);
 
   const choroplethFeatureCollection = useMemo(() => {
-    if (showSplcHateMap) return statesNormalizedGeo;
+    if (showSplcHateMap || fbiStateLayer) return statesNormalizedGeo;
     return choroplethGeo;
-  }, [showSplcHateMap, statesNormalizedGeo, choroplethGeo]);
+  }, [showSplcHateMap, fbiStateLayer, statesNormalizedGeo, choroplethGeo]);
 
   const metricByGeoId = useMemo(() => {
+    if (fbiStateLayer) {
+      const rates: Record<string, number> = {};
+      for (const [geoid, s] of Object.entries(fbiStateByGeoid)) {
+        if (s.ratePer100k != null && !fbiStateGrayReason(s)) rates[geoid] = s.ratePer100k;
+      }
+      return rates;
+    }
     if (showSplcHateMap) {
       if (splcByStateGeoid && Object.keys(splcByStateGeoid).length > 0) {
         return splcByStateGeoid;
@@ -1615,6 +1699,8 @@ export default function LeafletMap({
     incomeValueByGeoid,
     showSplcHateMap,
     splcByStateGeoid,
+    fbiStateLayer,
+    fbiStateByGeoid,
   ]);
 
   const choroplethValueByGeoid = useMemo(() => {
@@ -1622,11 +1708,11 @@ export default function LeafletMap({
   }, [metricByGeoId]);
 
   const activeChoroplethColors = useMemo(() => {
-    if (showSplcHateMap) return [...HEALTH_CHOROPLETH_COLORS_NEGATIVE];
+    if (showSplcHateMap || fbiStateLayer) return [...HEALTH_CHOROPLETH_COLORS_NEGATIVE];
     if (healthMetricId) return getHealthChoroplethColors(healthMetricId);
     if (showIncome || showHighIncomeHouseholds) return INCOME_CHOROPLETH_COLORS;
     return CHOROPLETH_COLORS;
-  }, [healthMetricId, showHighIncomeHouseholds, showIncome, showSplcHateMap]);
+  }, [healthMetricId, showHighIncomeHouseholds, showIncome, showSplcHateMap, fbiStateLayer]);
 
   const choroplethBreaks = useMemo(() => {
     const values = Array.from(choroplethValueByGeoid.values()).sort(
@@ -1655,6 +1741,7 @@ export default function LeafletMap({
   const formatMetricValue = useCallback(
     (value: number | undefined) => {
       if (value == null || Number.isNaN(value)) return "N/A";
+      if (fbiStateLayer) return formatFbiRate(fbiStateLayer, value);
       if (showSplcHateMap)
         return `${Math.round(value)} group${Math.round(value) === 1 ? "" : "s"}`;
       if (showHighIncomeHouseholds) return `${value.toFixed(1)}%`;
@@ -1674,6 +1761,7 @@ export default function LeafletMap({
       showPoverty,
       showSplcHateMap,
       showUnemployment,
+      fbiStateLayer,
     ]
   );
 
@@ -1695,10 +1783,10 @@ export default function LeafletMap({
 
   const choroplethLegendItems = useMemo(() => {
     if (!choroplethBreaks.length) return [];
-    const fmt = showSplcHateMap
-      ? (n: number) => String(Math.round(n))
-      : showHighIncomeHouseholds || showUnemployment || showPoverty
-        ? (n: number) => n.toFixed(1)
+    const fmt = fbiStateLayer
+      ? (n: number) => formatFbiRate(fbiStateLayer, n)
+      : showSplcHateMap
+        ? (n: number) => String(Math.round(n))
         : showIncome
           ? (n: number) => `$${Math.round(n).toLocaleString("en-US")}`
           : (n: number) => n.toFixed(1);
@@ -1721,10 +1809,29 @@ export default function LeafletMap({
     showPoverty,
     showSplcHateMap,
     showUnemployment,
+    fbiStateLayer,
   ]);
 
   /** National-level summary for the current choropleth metric (for popup above legend) */
   const nationalSummary = useMemo(() => {
+    if (fbiStateLayer) {
+      const allStates = Object.values(fbiStateByGeoid);
+      if (allStates.length === 0) return null;
+      const noneRecorded = allStates.filter((s) => fbiStateGrayReason(s) === "noneRecorded");
+      const states = allStates.filter((s) => fbiStateGrayReason(s) !== "noneRecorded");
+      const offenses = states.reduce((t, s) => t + s.offenses, 0);
+      const covered = states.reduce((t, s) => t + s.coveredPopulation, 0);
+      const population = allStates.reduce((t, s) => t + s.population, 0);
+      const hidden = states.filter((s) => fbiStateGrayReason(s) === "lowCoverage").length;
+      return {
+        isFbiState: true as const,
+        offenses,
+        rate: covered ? (offenses / covered) * 100000 : 0,
+        coveragePct: population ? (covered / population) * 100 : 0,
+        hidden,
+        noneRecordedNames: noneRecorded.map((s) => s.name),
+      };
+    }
     if (showSplcHateMap) {
       const values = Array.from(choroplethValueByGeoid.values()).filter(
         (v) => typeof v === "number" && !Number.isNaN(v)
@@ -1774,6 +1881,8 @@ export default function LeafletMap({
     showPoverty,
     showUnemployment,
     showSplcHateMap,
+    fbiStateLayer,
+    fbiStateByGeoid,
   ]);
 
   /** Track when the user moves/zooms away from the default launch view */
@@ -1853,6 +1962,10 @@ export default function LeafletMap({
       const name = String(feature.properties?.NAME ?? "Unknown");
       const geoid = String(feature.properties?.GEOID ?? "");
       const value = choroplethValueByGeoid.get(geoid);
+      if (fbiStateLayer) {
+        (layer as L.Path).unbindTooltip();
+        return;
+      }
       const isAgeOnly =
         selectedRaceCensusId === "all" && selectedAgeGroupId != null;
       const isSexView = selectedSexId != null;
@@ -1903,6 +2016,9 @@ export default function LeafletMap({
       showUnemployment,
       unemploymentPeriod,
       showSplcHateMap,
+      fbiStateLayer,
+      fbiStateByGeoid,
+      fbiState,
     ]
   );
 
@@ -1932,11 +2048,26 @@ export default function LeafletMap({
           }
         },
         mouseout: () => {
+          const geoid = String(feature.properties?.GEOID ?? "");
+          if (fbiStateLayer && fbiSelectedRef.current === geoid) {
+            (layer as L.Path).setStyle({
+              weight: 1,
+              color: "#1ea7ff",
+              fillOpacity: 0.8,
+            });
+            return;
+          }
           applyChoroplethBaseStyle(layer, feature);
+        },
+        click: (e: L.LeafletMouseEvent) => {
+          if (!fbiStateLayer) return;
+          L.DomEvent.stop(e);
+          const geoid = String(feature.properties?.GEOID ?? "");
+          setFbiSelectedGeoid((current) => (current === geoid ? null : geoid));
         },
       });
     },
-    [applyChoroplethBaseStyle, updateChoroplethTooltip]
+    [applyChoroplethBaseStyle, updateChoroplethTooltip, fbiStateLayer]
   );
 
   useEffect(() => {
@@ -1984,7 +2115,20 @@ export default function LeafletMap({
     if (!choroplethLayerRef.current) return;
     choroplethLayerRef.current.setStyle(choroplethStyle);
     choroplethLayerRef.current.eachLayer((layer) => updateChoroplethTooltip(layer));
-  }, [choroplethStyle, updateChoroplethTooltip]);
+    if (fbiStateLayer && fbiSelectedGeoid && choroplethLayerRef.current) {
+      choroplethLayerRef.current.eachLayer((layer) => {
+        const feature = (layer as L.Path & { feature?: Feature<Geometry, GeoJsonProperties> }).feature;
+        const geoid = String(feature?.properties?.GEOID ?? "");
+        if (geoid === fbiSelectedGeoid) {
+          (layer as L.Path).setStyle({ weight: 1, color: "#1ea7ff", fillOpacity: 0.8 });
+        }
+      });
+    }
+  }, [choroplethStyle, updateChoroplethTooltip, fbiStateLayer, fbiSelectedGeoid]);
+
+  useEffect(() => {
+    setFbiSelectedGeoid(null);
+  }, [fbiStateLayer?.id]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -2019,7 +2163,9 @@ export default function LeafletMap({
     const isAgeOnly =
       selectedRaceCensusId === "all" && selectedAgeGroupId != null;
     const isSexView = selectedSexId != null;
-    const metricLabel = showSplcHateMap
+    const metricLabel = fbiStateLayer
+      ? fbiStateLayer.label
+      : showSplcHateMap
       ? SPLC_HATE_MAP_LABEL
       : showHighIncomeHouseholds
         ? `Households earning $200,000 or more (${highIncomeDataYear ?? "most recent"})`
@@ -2039,7 +2185,7 @@ export default function LeafletMap({
           : isSexView
             ? CHOROPLETH_METRICS[selectedSexId === "male" ? "pct_male" : "pct_female"].label
             : CHOROPLETH_METRICS[choroplethMetric].label;
-    const unit = showSplcHateMap
+    const unit = showSplcHateMap || fbiStateLayer
       ? ""
       : showUnemployment || showHighIncomeHouseholds || showPoverty
         ? "%"
@@ -2104,9 +2250,24 @@ export default function LeafletMap({
             : "";
 
     el.innerHTML = `
+      ${
+        fbiStateLayer
+          ? fbiStateSelectionHtml({
+              summary: fbiSelectedGeoid ? fbiStateByGeoid[fbiSelectedGeoid] ?? null : null,
+              year: fbiState?.year ?? "",
+              nationalRate:
+                nationalSummary && "isFbiState" in nationalSummary && nationalSummary.isFbiState
+                  ? nationalSummary.rate
+                  : null,
+              layer: fbiStateLayer,
+            })
+          : ""
+      }
       ${nationalPopupHtml}
       <div style="font-weight:600;font-size:11px;margin-bottom:4px;opacity:0.9;">${
-        showSplcHateMap
+        fbiStateLayer
+          ? fbiStateLayer.legendHeading
+          : showSplcHateMap
           ? "State aggregates (tabular import)"
           : showUnemployment
             ? "BLS Local Area Unemployment Statistics"
@@ -2145,6 +2306,10 @@ export default function LeafletMap({
     unemploymentPeriod,
     activeChoroplethColors,
     showSplcHateMap,
+    fbiStateLayer,
+    fbiState,
+    fbiStateByGeoid,
+    fbiSelectedGeoid,
     showBreastCancerIncidence,
   ]);
 
@@ -2475,8 +2640,18 @@ export default function LeafletMap({
             setLoading={setLoading}
           />
         )}
+
+        {/* Suicide deaths per 100k – county choropleth */}
+        {showSuicideMap && (
+          <SuicideChoropleth
+            firearmOnly={suicideFirearmOnly}
+            setLoading={setLoading}
+            timelineRange={timelineRange}
+            onDateRangeChange={onDateRangeChange}
+          />
+        )}
         {showBreastCancerIncidence && (
-        <BreastCancerIncidenceChoropleth />
+          <BreastCancerIncidenceChoropleth />
         )}
         {/* Waste treatment/disposal sites – fetches only for the state selected */}
         {showWasteTreatmentDisposal && (
@@ -2603,6 +2778,14 @@ export default function LeafletMap({
           <MassShootingMarkers
             setLoading={setLoading}
             timelineRange={markerTimelineRange}
+            onDateRangeChange={onDateRangeChange}
+          />
+        )}
+
+        {showKidnappings && (
+          <KidnappingMarkers
+            setLoading={setLoading}
+            timelineRange={timelineRange}
             onDateRangeChange={onDateRangeChange}
           />
         )}
