@@ -36,6 +36,8 @@ export type FbiStateOffenseLayer = {
   underreportingNote: string;
   /** Decimal places for rates; rare offenses run well under 10 per 100k */
   rateDecimals?: number;
+  /** Noun after the state total in the legend, e.g. "homicides". Defaults to "reported". */
+  countNoun?: string;
 };
 
 /**
@@ -81,7 +83,8 @@ export function fbiStateSelectionHtml(opts: {
   const year = opts.year ? ` (${escapeHtml(opts.year)})` : "";
   const gray = fbiStateGrayReason(summary);
   let rateLine = "Not colored";
-  let detail = `${summary.offenses.toLocaleString()} reported · ${summary.coveragePct.toFixed(0)}% of residents covered`;
+  const countNoun = opts.layer.countNoun ?? "reported";
+  let detail = `${summary.offenses.toLocaleString()} ${countNoun} · ${summary.coveragePct.toFixed(0)}% of residents covered`;
   if (gray === "lowCoverage") {
     detail = `Agencies cover ${summary.coveragePct.toFixed(0)}% of residents, under ${FBI_STATE_MIN_COVERAGE_PCT}%.`;
   } else if (gray === "noneRecorded") {

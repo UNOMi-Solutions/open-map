@@ -1,4 +1,4 @@
-import { apiGet } from "./apiClient";
+import { apiGet, clearApiResponseCache } from "./apiClient";
 
 const CACHE_PREFIX = "openmap-api-cache:v1:";
 /** localStorage is typically ~5MB per origin; skip huge payloads (missing persons, police killings). */
@@ -68,7 +68,10 @@ function writeCache<T>(key: string, data: T): void {
     }
     localStorage.setItem(storageKey(key), serialized);
   } catch (err) {
+    // A full localStorage blocks saving the login token. Drop cached responses
+    // rather than keeping a session that account settings cannot use.
     console.warn("[apiCache] Failed to write cache for", key, err);
+    clearApiResponseCache();
   }
 }
 

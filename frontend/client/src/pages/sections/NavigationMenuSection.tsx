@@ -16,6 +16,8 @@ import {
 
 import { CENSUS_AGE_GROUPS } from "@/lib/census-age-groups";
 import { FBI_STATE_MIN_COVERAGE_PCT } from "@/lib/fbiStateOffenses";
+import { HOMICIDE_LAYER_ID, HOMICIDE_NOTE } from "@/lib/homicide";
+import { ARRESTS_LAYER_ID, ARRESTS_NOTE } from "@/lib/arrests";
 import { SHOPLIFTING_LAYER_ID } from "@/lib/shoplifting";
 import { RAPE_LAYER_ID, RAPE_UNDERREPORTING_NOTE } from "@/lib/rape";
 import {
@@ -47,17 +49,6 @@ interface NavigationMenuSectionProps {
   showPoliceShootings: boolean;
   onTogglePoliceShootings: () => void;
 
-  showMurderData: boolean;
-  murderCategory: string;
-  setMurderCategory: (value: string) => void;
-  murderAttribute: string;
-  setMurderAttribute: (value: string) => void;
-  onToggleMurderData: () => void;
-
-  showArrestData: boolean;
-  arrestCategory: string;
-  setArrestCategory: (value: string) => void;
-  onToggleArrestData: () => void;
   onSetChoroplethActive: (active: boolean) => void;
 
   showMissingPersonsData: boolean;
@@ -114,17 +105,6 @@ export const NavigationMenuSection = ({
   showPoliceShootings,
   onTogglePoliceShootings,
 
-  showMurderData,
-  murderCategory,
-  setMurderCategory,
-  murderAttribute,
-  setMurderAttribute,
-  onToggleMurderData,
-
-  showArrestData,
-  arrestCategory,
-  setArrestCategory,
-  onToggleArrestData,
   onSetChoroplethActive,
 
   showMissingPersonsData,
@@ -574,8 +554,6 @@ export const NavigationMenuSection = ({
 
   // Crime items
   const crimeItems = [
-    // { id: "homicide", label: "Homicide"},
-    // { id: "arrests", label: "Arrests" }
     { id: "arson", label: "Arson" },
   ];
 
@@ -824,130 +802,47 @@ export const NavigationMenuSection = ({
                 </div>
               ))}
 
-              <div className="mt-2 flex items-center left">
+              <div className="mt-2 flex items-center">
                 <Checkbox
-                  id="murder-data"
-                  checked={showMurderData}
-                  onCheckedChange={() =>
-                    onToggleMurderData()
-                  }                  
+                  id={HOMICIDE_LAYER_ID}
                   className="h-4 w-4 border border-white/70 bg-white/10 text-white"
+                  checked={selectedLayers.includes(HOMICIDE_LAYER_ID)}
+                  onCheckedChange={(checked) => onLayerToggle?.(HOMICIDE_LAYER_ID, checked === true)}
                 />
-
-                <span className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura_PT_Book]">
+                <label
+                  htmlFor={HOMICIDE_LAYER_ID}
+                  className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura_PT_Book]"
+                >
                   Homicide
-                </span>
-
+                </label>
               </div>
-
-                  { (showMurderData) ? <>
-                  <select
-                    className="w-full max-w-[240px] rounded-md border border-white/70 bg-white/10 text-white text-[11px] px-2 py-1 mt-2 outline-none focus:ring-1 focus:ring-white/40 focus:border-white"
-                    onChange={(e) => {
-                        setMurderCategory(
-                          e.target.value as string
-                        );
-                        if(e.target.value == "offense") {
-                          setMurderAttribute("weapons");
-                        } else {
-                          setMurderAttribute("age");
-                        }
-                      }
-                    }
-                  >
-                      <option className="text-black" value="victim">
-                        Victim
-                      </option>
-                      <option className="text-black" value="offender">
-                        Offender
-                      </option>
-                      <option className="text-black" value="offense">
-                        Offense
-                      </option>
-                  </select>
-
-                  <select
-                    className="w-full max-w-[240px] rounded-md border border-white/70 bg-white/10 text-white text-[11px] px-2 py-1 mt-2 outline-none focus:ring-1 focus:ring-white/40 focus:border-white"
-                    onChange={(e) =>
-                      setMurderAttribute(
-                        e.target.value as string
-                      )
-                    }
-                  >
-
-                      { (murderCategory != "offense") ? 
-                      <>
-                        <option className="text-black" value="age">
-                          Age
-                        </option>
-                        <option className="text-black" value="race">
-                          Race
-                        </option>
-                        <option className="text-black" value="sex">
-                          Sex
-                        </option>
-                        <option className="text-black" value="ethnicity">
-                          Ethnicity
-                        </option>
-                      </>
-                   : <>
-                        <option className="text-black" value="weapons">
-                          Weapons
-                        </option>
-                        <option className="text-black" value="circumstance">
-                          Circumstance
-                        </option>
-                        <option className="text-black" value="relationship">
-                          Relationship
-                        </option>
-                   </> }
-
-                  </select>
-                  </> : null }
+              {selectedLayers.includes(HOMICIDE_LAYER_ID) && (
+                <p className="ml-[31px] mt-1 text-[11px] text-white/60 leading-snug [font-family:'Futura PT']">
+                  {HOMICIDE_NOTE} Gray states have under {FBI_STATE_MIN_COVERAGE_PCT}% of residents covered by reporting agencies.
+                </p>
+              )}
             </div>
 
             <div className="ml-4">
-              <div className="mt-2 flex items-center left">
+              <div className="mt-2 flex items-center">
                 <Checkbox
-                  id="arrest-data"
-                  checked={showArrestData}
-                  onCheckedChange={() =>
-                    onToggleArrestData()
-                  }                  
+                  id={ARRESTS_LAYER_ID}
                   className="h-4 w-4 border border-white/70 bg-white/10 text-white"
+                  checked={selectedLayers.includes(ARRESTS_LAYER_ID)}
+                  onCheckedChange={(checked) => onLayerToggle?.(ARRESTS_LAYER_ID, checked === true)}
                 />
-
-                <span className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura_PT_Book]">
+                <label
+                  htmlFor={ARRESTS_LAYER_ID}
+                  className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura_PT_Book]"
+                >
                   Arrests
-                </span>
+                </label>
               </div>
-                 { (showArrestData) ? <select
-                    className="w-full max-w-[240px] rounded-md border border-white/70 bg-white/10 text-white text-[11px] px-2 py-1 outline-none focus:ring-1 focus:ring-white/40 focus:border-white mt-2"
-                    onChange={(e) =>
-                      setArrestCategory(
-                        e.target.value as string
-                      )
-                    }
-                  >
-                      <option className="text-black" value="Arrestee Sex">
-                        Arrestee Sex
-                      </option>
-                      <option className="text-black" value="Offense Name">
-                        Offense Name
-                      </option>
-                      <option className="text-black" value="Offense Category">
-                        Offense Category
-                      </option>
-                      <option className="text-black" value="Offense Breakdown">
-                        Offense Breakdown
-                      </option>
-                      <option className="text-black" value="Male Arrests By Age">
-                        Male Arrests By Age
-                      </option>
-                      <option className="text-black" value="Female Arrests By Age">
-                        Female Arrests By Age
-                      </option>
-                  </select> : null }
+              {selectedLayers.includes(ARRESTS_LAYER_ID) && (
+                <p className="ml-[31px] mt-1 text-[11px] text-white/60 leading-snug [font-family:'Futura PT']">
+                  {ARRESTS_NOTE} Gray states have under {FBI_STATE_MIN_COVERAGE_PCT}% of residents covered by reporting agencies.
+                </p>
+              )}
             </div>
 
             <div className="ml-4">

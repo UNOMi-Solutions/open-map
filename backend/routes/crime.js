@@ -307,6 +307,44 @@ router.get('/arrestsByState', (req, res) =>
     respondWithArrests(req, res, "arrestsByState"),
 );
 
+const DEFAULT_ARREST_RATE_YEAR = "2025";
+
+// Yearly arrests for every offense, as a rate per 100k with reporting coverage.
+// type=counts includes monthly arrest totals plus the population those agencies cover.
+router.get('/arrestRateByState', async (req, res) => {
+    if (!hasValidFbiKey()) {
+        return res.status(503).json({
+            success: false,
+            message: "FBI_CRIME_KEY is not configured. Add a valid api.data.gov key to backend/.env and restart the server.",
+        });
+    }
+
+    const year = normalizeCrimeYear(req.query.year || DEFAULT_ARREST_RATE_YEAR);
+
+    try {
+        const byState = await getCached(`arrestRate:${year}`, FBI_CACHE_TTL_MS, async () => {
+            const raw = await fetchAllStates((state) =>
+                `https://api.usa.gov/crime/fbi/cde/arrest/state/${state}/all?type=counts&from=01-${year}&to=12-${year}&API_KEY=${process.env.FBI_CRIME_KEY}`,
+            );
+            return Object.fromEntries(
+                Object.entries(raw).map(([state, json]) => [state, summarizeCdeState(json)])
+            );
+        });
+
+        res.json({
+            success: true,
+            source: "FBI Crime Data Explorer (UCR arrests)",
+            sourceUrl: "https://cde.ucr.cjis.gov/",
+            endpoint: "arrestRateByState",
+            offense: "All arrests",
+            year,
+            data: byState,
+        });
+    } catch (error) {
+        handleFbiRouteError(res, error, "arrestRateByState");
+    }
+});
+
 // Get arson arrest data by state and year (FBI offense code 110).
 router.get('/arsonByState', (req, res, next) => {
     // This client expects JSON, so avoid Express returning a body-less 304 for cached validators.
@@ -341,7 +379,10 @@ function summarizeCdeState(json) {
     const name = Object.keys(populations.population ?? {}).find((k) => k !== "United States");
     if (!name) return null;
 
-    const offenses = sumSeries(json?.offenses?.actuals?.[`${name} Offenses`]);
+    // Offense endpoints nest counts under offenses.actuals ("Arizona Offenses").
+    // The arrest counts endpoint puts them at the top level ("Arizona Arrests").
+    const actuals = json?.offenses?.actuals ?? json?.actuals ?? {};
+    const offenses = sumSeries(actuals[`${name} Offenses`] ?? actuals[`${name} Arrests`]);
     const population = meanSeries(populations.population[name]);
     const coveredPopulation = meanSeries(populations.participated_population?.[name]);
 
@@ -388,6 +429,44 @@ router.get('/shopliftingByState', async (req, res) => {
         });
     } catch (error) {
         handleFbiRouteError(res, error, "shopliftingByState");
+    }
+});
+
+const DEFAULT_HOMICIDE_YEAR = "2025";
+
+// Yearly murder and nonnegligent manslaughter, as a rate per 100k with reporting coverage.
+// Uses CDE's summarized homicide offense so every state is comparable, same shape as rape.
+router.get('/homicideByState', async (req, res) => {
+    if (!hasValidFbiKey()) {
+        return res.status(503).json({
+            success: false,
+            message: "FBI_CRIME_KEY is not configured. Add a valid api.data.gov key to backend/.env and restart the server.",
+        });
+    }
+
+    const year = normalizeCrimeYear(req.query.year || DEFAULT_HOMICIDE_YEAR);
+
+    try {
+        const byState = await getCached(`homicide:${year}`, FBI_CACHE_TTL_MS, async () => {
+            const raw = await fetchAllStates((state) =>
+                `https://api.usa.gov/crime/fbi/cde/summarized/state/${state}/homicide?from=01-${year}&to=12-${year}&API_KEY=${process.env.FBI_CRIME_KEY}`,
+            );
+            return Object.fromEntries(
+                Object.entries(raw).map(([state, json]) => [state, summarizeCdeState(json)])
+            );
+        });
+
+        res.json({
+            success: true,
+            source: "FBI Crime Data Explorer (summarized UCR)",
+            sourceUrl: "https://cde.ucr.cjis.gov/",
+            endpoint: "homicideByState",
+            offense: "Murder and nonnegligent manslaughter",
+            year,
+            data: byState,
+        });
+    } catch (error) {
+        handleFbiRouteError(res, error, "homicideByState");
     }
 });
 

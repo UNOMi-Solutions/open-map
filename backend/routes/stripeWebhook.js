@@ -1,58 +1,19 @@
 import express from "express";
 import Stripe from "stripe";
-import mongoose from "mongoose";
 import dotenv from "dotenv";
-import User from "../models/User.js";
 import { PRICE_TO_PLAN } from "../stripePriceMap.js";
 import { sendPaymentConfirmation } from "../emailService.js";
+import {
+  applySubscriptionToUser,
+  cancelDuplicateSubscriptions,
+  findBillingUser,
+} from "../utils/subscriptionSync.js";
 
 dotenv.config();
 
 const router = express.Router();
 const stripeKey = process.env.STRIPE_SECRET_KEY;
 const stripe = stripeKey ? new Stripe(stripeKey) : null;
-
-// True only when Mongoose has a live connection, so webhook DB writes are
-// skipped (rather than hanging) when no database is configured.
-const dbReady = () => mongoose.connection?.readyState === 1;
-
-/**
- * Resolves the OpenMap user tied to a Stripe event, preferring the
- * Stripe customer ID and falling back to the customer email.
- */
-async function findUser({ customerId, email }) {
-  if (!dbReady()) return null;
-  if (customerId) {
-    const byCustomer = await User.findOne({ stripeCustomerId: customerId });
-    if (byCustomer) return byCustomer;
-  }
-  if (email) {
-    return User.findOne({ email });
-  }
-  return null;
-}
-
-/**
- * Maps a Stripe subscription object onto the OpenMap user document and saves it.
- */
-async function applySubscriptionToUser(user, subscription) {
-  if (!user || !subscription) return;
-
-  const item = subscription.items?.data?.[0];
-  const priceId = item?.price?.id;
-  const mapped = priceId ? PRICE_TO_PLAN[priceId] : null;
-  const periodEnd = subscription.current_period_end || item?.current_period_end;
-
-  user.stripeCustomerId = subscription.customer || user.stripeCustomerId;
-  user.stripeSubscriptionId = subscription.id;
-  user.subscriptionStatus = subscription.status;
-  user.cancelAtPeriodEnd = !!subscription.cancel_at_period_end;
-  if (mapped?.plan) user.plan = mapped.plan;
-  if (mapped?.interval) user.subscriptionInterval = mapped.interval;
-  if (periodEnd) user.currentPeriodEnd = new Date(periodEnd * 1000);
-
-  await user.save();
-}
 
 router.post("/", async (req, res) => {
   if (!stripe) return res.status(503).send("Stripe not configured");
@@ -79,11 +40,19 @@ router.post("/", async (req, res) => {
           subscription = await stripe.subscriptions.retrieve(session.subscription);
         }
 
-        const user = await findUser({ customerId, email: customerEmail });
+        const user = await findBillingUser({
+          customerId,
+          email: customerEmail,
+          userId: session.client_reference_id || session.metadata?.userId,
+        });
 
         if (user) {
           if (subscription) {
-            await applySubscriptionToUser(user, subscription);
+            await applySubscriptionToUser(user, subscription, {
+              plan: session.metadata?.plan,
+              interval: session.metadata?.interval,
+            });
+            await cancelDuplicateSubscriptions(user, subscription.id);
           } else {
             // One-time payment: just make sure the customer ID is linked.
             if (customerId && !user.stripeCustomerId) {
@@ -118,15 +87,36 @@ router.post("/", async (req, res) => {
 
       case "customer.subscription.updated": {
         const subscription = event.data.object;
-        const user = await findUser({ customerId: subscription.customer });
+        const user = await findBillingUser({
+          customerId: subscription.customer,
+          userId: subscription.metadata?.userId,
+        });
         await applySubscriptionToUser(user, subscription);
         break;
       }
 
       case "customer.subscription.deleted": {
         const subscription = event.data.object;
-        const user = await findUser({ customerId: subscription.customer });
+        const user = await findBillingUser({
+          customerId: subscription.customer,
+          userId: subscription.metadata?.userId,
+        });
         if (user) {
+          // Canceling a duplicate must not wipe the subscription we kept.
+          if (user.stripeSubscriptionId && user.stripeSubscriptionId !== subscription.id) {
+            break;
+          }
+          const remaining = subscription.customer
+            ? await stripe.subscriptions.list({
+                customer: subscription.customer,
+                status: "active",
+                limit: 1,
+              })
+            : { data: [] };
+          if (remaining.data[0]) {
+            await applySubscriptionToUser(user, remaining.data[0]);
+            break;
+          }
           user.subscriptionStatus = "canceled";
           user.plan = null;
           user.stripeSubscriptionId = undefined;

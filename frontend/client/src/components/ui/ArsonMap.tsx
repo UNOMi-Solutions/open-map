@@ -16,9 +16,8 @@ type ArsonApiResponse = {
   data: Record<string, StateCrimeData>;
 };
 
-type ArsonMapProps = {
-  arrestCategory: string;
-};
+/** Male + female is every arrest. The map shows that total, not a demographic split. */
+const ARSON_TOTAL_CATEGORY = "Arrestee Sex";
 
 const STATE_NAME_TO_CODE: Record<string, string> = {
   Alabama: "AL",
@@ -108,7 +107,7 @@ function getQuantileBreaks(values: number[]): number[] {
   });
 }
 
-export default function ArsonMap({ arrestCategory }: ArsonMapProps) {
+export default function ArsonMap() {
   const map = useMap();
   const layerRef = useRef<L.GeoJSON | null>(null);
   const legendRef = useRef<L.Control | null>(null);
@@ -174,13 +173,13 @@ export default function ArsonMap({ arrestCategory }: ArsonMapProps) {
   const stateCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const [state, categories] of Object.entries(response?.data ?? {})) {
-      const categoryData = categories?.[arrestCategory];
+      const categoryData = categories?.[ARSON_TOTAL_CATEGORY];
       if (categoryData && Object.keys(categoryData).length > 0) {
         counts.set(state, getArrestTotal(categoryData));
       }
     }
     return counts;
-  }, [arrestCategory, response]);
+  }, [response]);
 
   const breaks = useMemo(
     () => getQuantileBreaks(Array.from(stateCounts.values())),
@@ -221,28 +220,17 @@ export default function ArsonMap({ arrestCategory }: ArsonMapProps) {
         const stateName = String(feature.properties?.name ?? "Unknown");
         const stateCode = STATE_NAME_TO_CODE[stateName];
         const categoryData = stateCode
-          ? response?.data?.[stateCode]?.[arrestCategory]
+          ? response?.data?.[stateCode]?.[ARSON_TOTAL_CATEGORY]
           : undefined;
         const count =
           categoryData && Object.keys(categoryData).length > 0
             ? getArrestTotal(categoryData)
             : undefined;
         const safeStateName = escapeHtml(stateName);
-        const safeCategory = escapeHtml(arrestCategory);
-        const breakdown =
-          categoryData && Object.keys(categoryData).length > 0
-            ? Object.entries(categoryData)
-                .filter(([, value]) => Number.isFinite(value) && value > 0)
-                .map(
-                  ([label, value]) =>
-                    `<div style="display:flex;justify-content:space-between;gap:12px;"><span>${escapeHtml(label)}</span><strong>${value}</strong></div>`,
-                )
-                .join("")
-            : "";
         const popupHtml = `
           <div style="min-width:180px;color:#0c1022;">
             <h3 style="margin:0 0 6px;font-size:15px;font-weight:700;">Arson arrests in ${safeStateName} (${escapeHtml(response?.year ?? "2023")})</h3>
-            ${breakdown ? `<div style="margin-top:8px;font-size:12px;">${breakdown}</div>` : ""}
+            <div style="font-size:13px;">${count == null ? "No data" : `${count.toLocaleString()} arrests`}</div>
           </div>`;
         const tooltipContent = `${safeStateName}: ${count == null ? "No data" : `${count.toLocaleString()} arrests`}`;
 
@@ -296,7 +284,7 @@ export default function ArsonMap({ arrestCategory }: ArsonMapProps) {
 
         container.innerHTML = `
           <div style="font-weight:600;font-size:11px;margin-bottom:4px;opacity:0.9;">State aggregates (FBI Crime Data API)</div>
-          <div style="font-weight:600;margin-bottom:6px;">Arson arrests: ${escapeHtml(arrestCategory)}</div>
+          <div style="font-weight:600;margin-bottom:6px;">Arson arrests</div>
           <div style="height:8px;border-radius:6px;background:linear-gradient(90deg, ${barStops});"></div>
           <div style="display:flex;justify-content:space-between;gap:6px;margin-top:4px;">${tickLabels}</div>
         `;
@@ -315,7 +303,7 @@ export default function ArsonMap({ arrestCategory }: ArsonMapProps) {
       }
       layerRef.current = null;
     };
-  }, [arrestCategory, breaks, map, response, stateCounts, states]);
+  }, [breaks, map, response, stateCounts, states]);
 
   useEffect(() => {
     if (error) console.error("[ArsonMap] Heatmap unavailable:", error);

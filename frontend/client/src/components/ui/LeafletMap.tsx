@@ -49,12 +49,12 @@ import {
 import { SHOPLIFTING_LAYER } from "@/lib/shoplifting";
 import { RAPE_LAYER } from "@/lib/rape";
 import { HUMAN_TRAFFICKING_LAYER } from "@/lib/humanTrafficking";
+import { HOMICIDE_LAYER } from "@/lib/homicide";
+import { ARRESTS_LAYER } from "@/lib/arrests";
 import { FIPS_TO_STATE } from "@/lib/fips-to-state";
 import InsetMap from "./InsetMap";
 import * as turf from "@turf/turf";
 
-// State markers with Homicide Data
-import HomicideMarkers from "./HomicideMarkers";
 
 // Oil spill incidents data
 import OilSpillMarkers from "./OilSpillMarkers";
@@ -110,8 +110,6 @@ import InvasiveAmphibianMarkers from "./InvasiveAmphibianMarkers";
 import PoliceKillings from "./PoliceKillings";
 import PoliceShootings from "./PoliceShootings";
 
-// State markers with arrest data
-import ArrestMarkers from "./ArrestMarkers";
 import MissingPersons from "./MissingPersons";
 import ConsentAge from "./ConsentAge";
 import ArsonMap from "./ArsonMap";
@@ -456,13 +454,6 @@ export default function LeafletMap({
   showPoliceKillingData = false,
   showPoliceShootings = false,
 
-  showMurderData = false,
-  murderCategory = "victim",
-  murderAttribute = "age",
-
-  arrestCategory = "Arrestee Sex",
-  showArrestData = false,
-
   showMissingPersonsData = false,
 
   showMassShootings = false,
@@ -539,6 +530,8 @@ export default function LeafletMap({
   povertyAvailableYears = [],
   onPovertyDataMeta,
   showSplcHateMap = false,
+  showHomicideMap = false,
+  showArrestMap = false,
   showShopliftingMap = false,
   showRapeMap = false,
   showHumanTraffickingMap = false,
@@ -563,13 +556,6 @@ export default function LeafletMap({
 
   showPoliceKillingData?: boolean;
   showPoliceShootings?: boolean;
-
-  showMurderData?: boolean;
-  murderCategory?: string;
-  murderAttribute?: string;
-
-  arrestCategory?: string;
-  showArrestData?: boolean;
 
   showMissingPersonsData?: boolean;
   missingPersonQ?: string;
@@ -661,6 +647,10 @@ export default function LeafletMap({
   onPovertyDataMeta?: (latestYear: number, availableYears: number[]) => void;
   /** SPLC Hate Map-derived group counts by state GEOID (/data/splc/by-state-geoid.json) */
   showSplcHateMap?: boolean;
+  /** FBI summarized homicide rate by state (/api/v1/crime/homicideByState) */
+  showHomicideMap?: boolean;
+  /** FBI arrest rate by state (/api/v1/crime/arrestRateByState) */
+  showArrestMap?: boolean;
   /** FBI NIBRS shoplifting rate by state (/api/v1/crime/shopliftingByState) */
   showShopliftingMap?: boolean;
   /** FBI reported rape rate by state (/api/v1/crime/rapeByState) */
@@ -678,13 +668,17 @@ export default function LeafletMap({
     politicalLayerIds.includes("red-blue-district") ||
     politicalLayerIds.includes("electoral-college") ||
     politicalLayerIds.includes("gerrymandering");
-  const fbiStateLayer = showShopliftingMap
-    ? SHOPLIFTING_LAYER
-    : showRapeMap
-      ? RAPE_LAYER
-      : showHumanTraffickingMap
-        ? HUMAN_TRAFFICKING_LAYER
-        : null;
+  const fbiStateLayer = showHomicideMap
+    ? HOMICIDE_LAYER
+    : showArrestMap
+      ? ARRESTS_LAYER
+      : showShopliftingMap
+        ? SHOPLIFTING_LAYER
+        : showRapeMap
+          ? RAPE_LAYER
+          : showHumanTraffickingMap
+            ? HUMAN_TRAFFICKING_LAYER
+            : null;
   const choroplethVisible =
     (showChoropleth ||
       Boolean(healthMetricId) ||
@@ -2236,6 +2230,7 @@ export default function LeafletMap({
       )
       .join("");
     const formatRangeBound = (value: number) => {
+      if (fbiStateLayer) return formatFbiRate(fbiStateLayer, value);
       if (showSplcHateMap) return String(Math.round(value));
       if (showHighIncomeHouseholds || showUnemployment || showPoverty) {
         return `${value.toFixed(1)}%`;
@@ -2548,9 +2543,6 @@ export default function LeafletMap({
           </Marker>
         ))}
 
-        {/* TESTING - State Markers with Homicide Data  */}
-        <HomicideMarkers murderCategory={murderCategory} murderAttribute={murderAttribute} showMurderData={showMurderData}></HomicideMarkers>
-
         {/* Oil spill incidents – shown when Oil Spills is selected in sidebar */}
         {showOilSpills && (
           <OilSpillMarkers
@@ -2808,9 +2800,6 @@ export default function LeafletMap({
           <AlprCameraMarkers flockOnly={alprFlockOnly} setLoading={setLoading} />
         )}
 
-        {/* TESTING - State markers with arrest data */}
-        <ArrestMarkers arrestCategory={arrestCategory} showArrestData={showArrestData}></ArrestMarkers>
-
         <MissingPersons
           showMissingPersonsData={showMissingPersonsData}
           timelineRange={markerTimelineRange}
@@ -2834,7 +2823,7 @@ export default function LeafletMap({
         )}
 
         <ConsentAge showConsentAgeData={showConsentAgeData}></ConsentAge>
-        {showArsonData && <ArsonMap arrestCategory={arrestCategory} />}
+        {showArsonData && <ArsonMap />}
 
         <ZoomControl position="topright" />
         {/* right column under the zoom buttons: legends, then the sponsored unit */}

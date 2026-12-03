@@ -44,8 +44,10 @@ export default function LoginModal({ isOpen, onClose, onLogin, onSwitchToSignUp,
 
       // Persist the JWT so per-user features (saved profiles) work and the
       // session survives a page refresh.
-      if (data?.token) {
-        setAuthToken(data.token);
+      if (data?.token && !setAuthToken(data.token)) {
+        setIsError(true);
+        setError("Could not save your sign-in in this browser. Please try again.");
+        return;
       }
 
       if (onLogin && email && password) {

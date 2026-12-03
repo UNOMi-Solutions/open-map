@@ -19,6 +19,7 @@ import AccountSettings from "./sections/AccountSettings";
 import EmailChangeVerification from "./sections/EmailChangeVerification";
 import {
   ApiError,
+  confirmCheckout,
   fetchMe,
   getAuthToken,
   setAuthToken,
@@ -37,6 +38,8 @@ import {
   HEALTH_WIRED_LAYER_IDS,
 } from "@/lib/health-places";
 import { SPLC_LAYER_IDS } from "@/lib/splc-hate-map";
+import { HOMICIDE_LAYER_ID, HOMICIDE_LAYER_IDS } from "@/lib/homicide";
+import { ARRESTS_LAYER_ID, ARRESTS_LAYER_IDS } from "@/lib/arrests";
 import { SHOPLIFTING_LAYER_ID, SHOPLIFTING_LAYER_IDS } from "@/lib/shoplifting";
 import { RAPE_LAYER_ID, RAPE_LAYER_IDS } from "@/lib/rape";
 import { HUMAN_TRAFFICKING_LAYER_ID, HUMAN_TRAFFICKING_LAYER_IDS } from "@/lib/humanTrafficking";
@@ -65,6 +68,8 @@ import MonetagAd from "@/components/ads/MonetagAd";
 /** State-level choropleths plus the suicide county layer; only one colored layer can show at a time. */
 const STATE_CHOROPLETH_LAYER_IDS = new Set<string>([
   ...Array.from(SPLC_LAYER_IDS),
+  ...Array.from(HOMICIDE_LAYER_IDS),
+  ...Array.from(ARRESTS_LAYER_IDS),
   ...Array.from(SHOPLIFTING_LAYER_IDS),
   ...Array.from(RAPE_LAYER_IDS),
   ...Array.from(HUMAN_TRAFFICKING_LAYER_IDS),
@@ -295,15 +300,6 @@ export default function MainPage() {
   const [showPoliceKillingData, setShowPoliceKillingData] = useState(false);
   const [showPoliceShootings, setShowPoliceShootings] = useState(false);
 
-  // Props for displaying homicide data
-  const [showMurderData, setShowMurderData] = useState(false);
-  const [murderCategory, setMurderCategory] = useState<string>("victim");
-  const [murderAttribute, setMurderAttribute] = useState<string>("age");
-
-  // Props for displaying arrest data
-  const [arrestCategory, setArrestCategory] = useState<string>("Arrestee Sex");
-  const [showArrestData, setShowArrestData] = useState(false);
-
   // Props for missing persons data
   const [showMissingPersonsData, setShowMissingPersonsData] = useState(false);
 
@@ -436,7 +432,16 @@ export default function MainPage() {
         setAccountPlanResolved(true);
       })
       .catch((error) => {
+        // A login that never stored a token leaves the menu looking signed in
+        // while every account request comes back unauthenticated.
+        if (error instanceof ApiError && [401, 403].includes(error.status)) {
+          setAuthToken(null);
+          setIsLoggedIn(false);
+          setAccountPlanResolved(true);
+          return;
+        }
         console.error("[MainPage] Account refresh after login failed:", error);
+        setAccountPlanResolved(true);
       });
     // If the user was trying to pick a plan before authenticating, bring them
     // back to the pricing screen to finish choosing.
@@ -607,11 +612,6 @@ export default function MainPage() {
     setSelectedSexId(null);
     setShowPoliceKillingData(false);
     setShowPoliceShootings(false);
-    setShowMurderData(false);
-    setMurderCategory("victim");
-    setMurderAttribute("age");
-    setArrestCategory("Arrestee Sex");
-    setShowArrestData(false);
     setShowMissingPersonsData(false);
     setShowConsentAgeData(false);
     setPoliticalLayerIds([]);
@@ -632,11 +632,6 @@ export default function MainPage() {
     selectedSexId,
     showPoliceKillingData,
     showPoliceShootings,
-    showMurderData,
-    murderCategory,
-    murderAttribute,
-    arrestCategory,
-    showArrestData,
     showMissingPersonsData,
     showConsentAgeData,
     politicalLayerIds,
@@ -660,9 +655,22 @@ export default function MainPage() {
         migratedEconomicLayerIds.push(id);
       }
     }
-    setSelectedLayers(
-      migrateIncidentLayers(migratedEconomicLayerIds)
-    );
+    let layers = migrateIncidentLayers(migratedEconomicLayerIds);
+    // Older profiles stored homicide and arrests as their own toggles, with
+    // dropdowns for victim age, offense, and so on. Those are state-rate layers now.
+    const dropColored = (ids: string[]) =>
+      ids.filter(
+        (id) =>
+          !STATE_CHOROPLETH_LAYER_IDS.has(id) &&
+          !ECONOMICS_LAYER_IDS.has(id) &&
+          !HEALTH_ALL_LAYER_IDS.has(id),
+      );
+    if (c.showMurderData) {
+      layers = [...dropColored(layers), HOMICIDE_LAYER_ID];
+    } else if (c.showArrestData) {
+      layers = [...dropColored(layers), ARRESTS_LAYER_ID];
+    }
+    setSelectedLayers(layers);
     setChoroplethMetric(c.choroplethMetric ?? "pct_white");
     setShowChoropleth(!!c.showChoropleth);
     setSelectedAgeGroupId(c.selectedAgeGroupId ?? null);
@@ -670,11 +678,6 @@ export default function MainPage() {
     setSelectedSexId(c.selectedSexId ?? null);
     setShowPoliceKillingData(!!c.showPoliceKillingData);
     setShowPoliceShootings(!!c.showPoliceShootings);
-    setShowMurderData(!!c.showMurderData);
-    setMurderCategory(c.murderCategory ?? "victim");
-    setMurderAttribute(c.murderAttribute ?? "age");
-    setArrestCategory(c.arrestCategory ?? "Arrestee Sex");
-    setShowArrestData(!!c.showArrestData);
     setShowMissingPersonsData(!!c.showMissingPersonsData);
     setShowConsentAgeData(!!c.showConsentAgeData);
     setPoliticalLayerIds(
@@ -689,6 +692,35 @@ export default function MainPage() {
     setShowLanding(false);
     setSidebarOpen(true);
   };
+
+  // Stripe sends the user back here after checkout. Record the session on the
+  // account immediately, then open plans so the purchased plan is highlighted.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get("checkout_session_id");
+    if (!sessionId || !getAuthToken()) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const summary = await confirmCheckout(sessionId);
+        if (cancelled) return;
+        setCurrentPlan(summary.plan);
+        setIsLoggedIn(true);
+        setAccountPlanResolved(true);
+        setIsPricingOpen(true);
+        params.delete("checkout_session_id");
+        const next = params.toString();
+        window.history.replaceState({}, "", next ? `/?${next}` : "/");
+      } catch (error) {
+        console.error("[MainPage] Checkout confirmation failed:", error);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Restore the logged-in session (and plan) on page load using the stored JWT.
   useEffect(() => {
@@ -1029,13 +1061,6 @@ export default function MainPage() {
                   showPoliceKillingData={showPoliceKillingData}
                   showPoliceShootings={showPoliceShootings}
 
-                  showMurderData={showMurderData}
-                  murderCategory={murderCategory}
-                  murderAttribute={murderAttribute}
-
-                  arrestCategory={arrestCategory}
-                  showArrestData={showArrestData}
-
                   showMissingPersonsData={showMissingPersonsData}
 
                   showMassShootings={selectedLayers.includes("mass-shootings")}
@@ -1126,6 +1151,8 @@ export default function MainPage() {
                   povertyAvailableYears={povertyAvailableYears}
                   onPovertyDataMeta={handlePovertyDataMeta}
                   showSplcHateMap={selectedLayers.includes("most-racist")}
+                  showHomicideMap={selectedLayers.includes(HOMICIDE_LAYER_ID)}
+                  showArrestMap={selectedLayers.includes(ARRESTS_LAYER_ID)}
                   showShopliftingMap={selectedLayers.includes(SHOPLIFTING_LAYER_ID)}
                   showRapeMap={selectedLayers.includes(RAPE_LAYER_ID)}
                   showHumanTraffickingMap={selectedLayers.includes(HUMAN_TRAFFICKING_LAYER_ID)}
@@ -1245,17 +1272,6 @@ export default function MainPage() {
                   showPoliceShootings={showPoliceShootings}
                   onTogglePoliceShootings={() => setShowPoliceShootings((v) => !v)}
 
-                  showMurderData={showMurderData}
-                  murderCategory={murderCategory}
-                  setMurderCategory={setMurderCategory}
-                  murderAttribute={murderAttribute}
-                  setMurderAttribute={setMurderAttribute}
-                  onToggleMurderData={() => setShowMurderData((v) => !v)}
-
-                  showArrestData={showArrestData}
-                  arrestCategory={arrestCategory}
-                  setArrestCategory={setArrestCategory}
-                  onToggleArrestData={() => setShowArrestData((v) => !v)}
                   onSetChoroplethActive={setShowChoropleth}
 
                   showMissingPersonsData={showMissingPersonsData}

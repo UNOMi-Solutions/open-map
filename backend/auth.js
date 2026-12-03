@@ -5,7 +5,7 @@ import User from "./models/User.js";
 import Profile from "./models/Profile.js";
 import requireAuth from "./middleware/requireAuth.js";
 import loginLimiter from "./middleware/loginLimiter.js";
-import stripe from "./utils/stripeClient.js";
+import { stopBillingForDeletedAccount, syncUserSubscription } from "./utils/subscriptionSync.js";
 import { signUserToken } from "./utils/jwt.js";
 import { loadGoogleProfile } from "./lib/googleOAuth.js";
 import {
@@ -73,7 +73,14 @@ function isValidEmail(email) {
 
 // Returns the currently authenticated user (resolved from the JWT). Used by the
 // frontend to restore the session — including the plan — after a page refresh.
-router.get("/me", requireAuth, (req, res) => {
+router.get("/me", requireAuth, async (req, res) => {
+  try {
+    // Checkout can finish before the webhook runs. Pull the live subscription
+    // onto the account so the plan is visible as soon as the user comes back.
+    await syncUserSubscription(req.authUser);
+  } catch (err) {
+    console.error("subscription sync error:", err);
+  }
   res.status(200).json({ user: serializeUser(req.authUser) });
 });
 
@@ -242,39 +249,20 @@ router.delete("/me", requireAuth, async (req, res) => {
       }
     }
 
-    // Billing must be verifiably stopped *before* the user document goes away,
-    // because that document holds the only link back to the Stripe records. If
-    // we delete it while the subscription is still live, the card keeps getting
-    // charged and nothing can trace the charge back to an account.
-    if (user.stripeSubscriptionId) {
-      if (!stripe) {
-        return res.status(503).json({
-          message:
-            "We can't reach our payment provider to stop your subscription, so your account wasn't deleted. Please try again shortly.",
-        });
-      }
-
-      try {
-        await stripe.subscriptions.cancel(user.stripeSubscriptionId);
-      } catch (err) {
-        // A subscription Stripe no longer knows about is already stopped, so
-        // that specific failure is safe to ignore. Anything else (outage,
-        // network, bad key) leaves it billing and must abort the deletion.
-        const alreadyStopped =
-          err?.code === "resource_missing" ||
-          err?.raw?.code === "resource_missing" ||
-          /no such subscription|already been canceled|already canceled/i.test(err?.message || "");
-
-        if (!alreadyStopped) {
-          console.error("Stripe cancel during account deletion failed:", err.message);
-          return res.status(502).json({
-            message:
-              "We couldn't stop your subscription with our payment provider, so your account wasn't deleted and you haven't been charged anything new. Please try again in a moment.",
-          });
-        }
-
-        console.warn("Subscription already gone at Stripe during deletion:", err.message);
-      }
+    // Billing has to be stopped before the user document goes away: that
+    // document is the only link to the Stripe customer. Deleting it while any
+    // subscription is still live leaves the card on a renewal we can no longer
+    // trace or cancel.
+    try {
+      await stopBillingForDeletedAccount(user);
+    } catch (err) {
+      const unavailable = err?.code === "stripe_unavailable";
+      console.error("Stripe cancel during account deletion failed:", err.message);
+      return res.status(unavailable ? 503 : 502).json({
+        message: unavailable
+          ? "We can't reach our payment provider to stop your subscription, so your account wasn't deleted. Please try again shortly."
+          : "We couldn't stop your subscription with our payment provider, so your account wasn't deleted and you haven't been charged anything new. Please try again in a moment.",
+      });
     }
 
     await Profile.deleteMany({ userId: user._id });

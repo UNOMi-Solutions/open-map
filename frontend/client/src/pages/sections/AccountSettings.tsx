@@ -116,8 +116,24 @@ export default function AccountSettings({
         setSubscription(plan);
         setNameDraft(me.user.name || '');
         setEmailDraft(me.user.email);
+        // The shell's plan highlight reads this copy, so keep it in step with
+        // the subscription we just loaded (including one Stripe just recorded).
+        onAccountUpdated?.({
+          ...me.user,
+          plan: plan.plan ?? me.user.plan,
+          subscriptionInterval: plan.interval ?? me.user.subscriptionInterval,
+          subscriptionStatus: plan.status ?? me.user.subscriptionStatus,
+          currentPeriodEnd: plan.currentPeriodEnd ?? me.user.currentPeriodEnd,
+          cancelAtPeriodEnd: plan.cancelAtPeriodEnd,
+        });
       } catch (e) {
-        if (!cancelled) setError(messageFor(e, 'Could not load your account. Please try again.'));
+        if (cancelled) return;
+        if (e instanceof ApiError && e.status === 401) {
+          setError('Your sign-in was not saved in this browser. Please sign in again.');
+          onAccountDeleted();
+          return;
+        }
+        setError(messageFor(e, 'Could not load your account. Please try again.'));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -520,8 +536,9 @@ export default function AccountSettings({
                 {editing === 'delete' && (
                   <div className="mt-3 space-y-2 rounded-md border border-red-500/30 bg-red-500/10 p-3">
                     <p className="text-[10px] leading-relaxed text-red-200">
-                      This permanently deletes your account, your saved profiles and any active
-                      subscription. It can't be undone.
+                      This permanently deletes your account and your saved profiles. Any
+                      subscription is cancelled immediately, so you won't be charged again.
+                      It can't be undone.
                     </p>
                     {hasPassword ? (
                       <input

@@ -51,6 +51,11 @@ if (!process.env.JWT_SECRET) {
     "[startup] JWT_SECRET is not set — all logins will fail with a 500. Set it in backend/.env."
   );
 }
+if (!process.env.STRIPE_WEBHOOK_SECRET) {
+  console.warn(
+    "[startup] STRIPE_WEBHOOK_SECRET is not set — Stripe will not be able to record plan changes. For local testing, copy the secret printed by `stripe listen`."
+  );
+}
 if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
   console.warn(
     "[startup] GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET are not set — Sign in with Google will fail until they are added to backend/.env."

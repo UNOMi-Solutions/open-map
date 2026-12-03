@@ -141,6 +141,10 @@ export async function signInWithGoogle(): Promise<{ token: string; user: Account
     throw new Error("Google sign-in failed. Please try again.");
   }
 
-  setAuthToken(data.token);
+  if (!setAuthToken(data.token)) {
+    throw new Error(
+      "Could not save your sign-in in this browser. Please try again."
+    );
+  }
   return { token: data.token, user: data.user as AccountUser };
 }
