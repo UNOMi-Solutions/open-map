@@ -31,6 +31,11 @@ import {
   HEALTH_WIRED_LAYER_IDS,
 } from "@/lib/health-places";
 import { SPLC_LAYER_IDS } from "@/lib/splc-hate-map";
+import { SHOPLIFTING_LAYER_ID, SHOPLIFTING_LAYER_IDS } from "@/lib/shoplifting";
+import { RAPE_LAYER_ID, RAPE_LAYER_IDS } from "@/lib/rape";
+import { HUMAN_TRAFFICKING_LAYER_ID, HUMAN_TRAFFICKING_LAYER_IDS } from "@/lib/humanTrafficking";
+import { SUICIDE_FIREARM_LAYER_ID, SUICIDE_LAYER_ID, SUICIDE_LAYER_IDS } from "@/lib/suicide";
+import { KIDNAPPINGS_LAYER_ID } from "@/lib/kidnappings";
 import {
   INCIDENT_FILTER_PREFIXES,
   INCIDENT_MENU_ID,
@@ -46,6 +51,15 @@ import {
   formatTimelineDate,
   type TimelineDateRange,
 } from "@/lib/timeline";
+
+/** State-level choropleths plus the suicide county layer; only one colored layer can show at a time. */
+const STATE_CHOROPLETH_LAYER_IDS = new Set<string>([
+  ...Array.from(SPLC_LAYER_IDS),
+  ...Array.from(SHOPLIFTING_LAYER_IDS),
+  ...Array.from(RAPE_LAYER_IDS),
+  ...Array.from(HUMAN_TRAFFICKING_LAYER_IDS),
+  ...Array.from(SUICIDE_LAYER_IDS),
+]);
 
 interface TimelineRangeControlProps {
   availableDateRange: TimelineDateRange;
@@ -474,11 +488,11 @@ export default function MainPage() {
   };
 
   const handleLayerToggle = (layerId: string, checked: boolean) => {
-    if (SPLC_LAYER_IDS.has(layerId)) {
+    if (STATE_CHOROPLETH_LAYER_IDS.has(layerId)) {
       if (checked) {
         setSelectedLayers((prev) => [
           ...prev.filter(
-            (id) => !HEALTH_ALL_LAYER_IDS.has(id) && !SPLC_LAYER_IDS.has(id)
+            (id) => !HEALTH_ALL_LAYER_IDS.has(id) && !STATE_CHOROPLETH_LAYER_IDS.has(id)
           ),
           layerId,
         ]);
@@ -496,7 +510,7 @@ export default function MainPage() {
       if (checked) {
         setSelectedLayers((prev) => [
           ...prev.filter(
-            (id) => !HEALTH_ALL_LAYER_IDS.has(id) && !SPLC_LAYER_IDS.has(id)
+            (id) => !HEALTH_ALL_LAYER_IDS.has(id) && !STATE_CHOROPLETH_LAYER_IDS.has(id)
           ),
           layerId,
         ]);
@@ -676,7 +690,7 @@ export default function MainPage() {
         prev.filter((id) => !HEALTH_ALL_LAYER_IDS.has(id))
       );
     }
-    setSelectedLayers((prev) => prev.filter((id) => !SPLC_LAYER_IDS.has(id)));
+    setSelectedLayers((prev) => prev.filter((id) => !STATE_CHOROPLETH_LAYER_IDS.has(id)));
   }, [selectedRaceCensusId, selectedAgeGroupId, selectedSexId, healthMetricId]);
 
   /** Population choropleth and SPLC are mutually exclusive for the colored layer */
@@ -685,7 +699,7 @@ export default function MainPage() {
       const next = !v;
       if (next) {
         setSelectedLayers((prev) =>
-          prev.filter((id) => !SPLC_LAYER_IDS.has(id))
+          prev.filter((id) => !STATE_CHOROPLETH_LAYER_IDS.has(id))
         );
       }
       return next;
@@ -975,6 +989,7 @@ export default function MainPage() {
                   showMissingPersonsData={showMissingPersonsData}
 
                   showMassShootings={selectedLayers.includes("mass-shootings")}
+                  showKidnappings={selectedLayers.includes(KIDNAPPINGS_LAYER_ID)}
 
                   showConsentAgeData={showConsentAgeData}
                   showAlprCameras={selectedLayers.includes("alpr-cameras")}
@@ -1024,6 +1039,11 @@ export default function MainPage() {
                   houseDistrictPartyMode={houseDistrictPartyMode}
                   healthMetricId={healthMetricId}
                   showSplcHateMap={selectedLayers.includes("most-racist")}
+                  showShopliftingMap={selectedLayers.includes(SHOPLIFTING_LAYER_ID)}
+                  showRapeMap={selectedLayers.includes(RAPE_LAYER_ID)}
+                  showHumanTraffickingMap={selectedLayers.includes(HUMAN_TRAFFICKING_LAYER_ID)}
+                  showSuicideMap={selectedLayers.includes(SUICIDE_LAYER_ID)}
+                  suicideFirearmOnly={selectedLayers.includes(SUICIDE_FIREARM_LAYER_ID)}
                   timelineRange={timelineRange}
                   onDateRangeChange={handleDatasetDateRangeChange}
                   timelineVisible={Boolean(availableDateRange && timelineRange)}

@@ -15,6 +15,15 @@ import {
 } from "@/components/ui/LeafletMap";
 
 import { CENSUS_AGE_GROUPS } from "@/lib/census-age-groups";
+import { FBI_STATE_MIN_COVERAGE_PCT } from "@/lib/fbiStateOffenses";
+import { SHOPLIFTING_LAYER_ID } from "@/lib/shoplifting";
+import { RAPE_LAYER_ID, RAPE_UNDERREPORTING_NOTE } from "@/lib/rape";
+import {
+  HUMAN_TRAFFICKING_LAYER_ID,
+  HUMAN_TRAFFICKING_UNDERREPORTING_NOTE,
+} from "@/lib/humanTrafficking";
+import { SUICIDE_FIREARM_LAYER_ID, SUICIDE_LAYER_ID } from "@/lib/suicide";
+import { KIDNAPPINGS_LAYER_ID, KIDNAPPINGS_NOTE } from "@/lib/kidnappings";
 import {
   INCIDENT_MENU_ID,
   INCIDENT_TYPE_IDS,
@@ -726,6 +735,72 @@ export const NavigationMenuSection = ({
             </div>
 
             <div className="ml-4">
+              <div className="mt-2 flex items-center">
+                <Checkbox
+                  id={SHOPLIFTING_LAYER_ID}
+                  className="h-4 w-4 border border-white/70 bg-white/10 text-white"
+                  checked={selectedLayers.includes(SHOPLIFTING_LAYER_ID)}
+                  onCheckedChange={(checked) => onLayerToggle?.(SHOPLIFTING_LAYER_ID, checked === true)}
+                />
+                <label
+                  htmlFor={SHOPLIFTING_LAYER_ID}
+                  className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura_PT_Book]"
+                >
+                  Shoplifting
+                </label>
+              </div>
+              {selectedLayers.includes(SHOPLIFTING_LAYER_ID) && (
+                <p className="ml-[31px] mt-1 text-[11px] text-white/60 leading-snug [font-family:'Futura PT']">
+                  FBI NIBRS, reports per 100k people. Gray states have under {FBI_STATE_MIN_COVERAGE_PCT}% of residents covered by reporting agencies.
+                </p>
+              )}
+            </div>
+
+            <div className="ml-4">
+              <div className="mt-2 flex items-center">
+                <Checkbox
+                  id={RAPE_LAYER_ID}
+                  className="h-4 w-4 border border-white/70 bg-white/10 text-white"
+                  checked={selectedLayers.includes(RAPE_LAYER_ID)}
+                  onCheckedChange={(checked) => onLayerToggle?.(RAPE_LAYER_ID, checked === true)}
+                />
+                <label
+                  htmlFor={RAPE_LAYER_ID}
+                  className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura_PT_Book]"
+                >
+                  Rape
+                </label>
+              </div>
+              {selectedLayers.includes(RAPE_LAYER_ID) && (
+                <p className="ml-[31px] mt-1 text-[11px] text-white/60 leading-snug [font-family:'Futura PT']">
+                  FBI, reported rapes per 100k people. {RAPE_UNDERREPORTING_NOTE} Gray states have under {FBI_STATE_MIN_COVERAGE_PCT}% of residents covered by reporting agencies.
+                </p>
+              )}
+            </div>
+
+            <div className="ml-4">
+              <div className="mt-2 flex items-center">
+                <Checkbox
+                  id={HUMAN_TRAFFICKING_LAYER_ID}
+                  className="h-4 w-4 border border-white/70 bg-white/10 text-white"
+                  checked={selectedLayers.includes(HUMAN_TRAFFICKING_LAYER_ID)}
+                  onCheckedChange={(checked) => onLayerToggle?.(HUMAN_TRAFFICKING_LAYER_ID, checked === true)}
+                />
+                <label
+                  htmlFor={HUMAN_TRAFFICKING_LAYER_ID}
+                  className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura_PT_Book]"
+                >
+                  Human Trafficking
+                </label>
+              </div>
+              {selectedLayers.includes(HUMAN_TRAFFICKING_LAYER_ID) && (
+                <p className="ml-[31px] mt-1 text-[11px] text-white/60 leading-snug [font-family:'Futura PT']">
+                  FBI NIBRS, commercial sex and forced labor offenses per 100k people. {HUMAN_TRAFFICKING_UNDERREPORTING_NOTE} Gray states have under {FBI_STATE_MIN_COVERAGE_PCT}% of residents covered by reporting agencies, or recorded no offenses under these codes.
+                </p>
+              )}
+            </div>
+
+            <div className="ml-4">
               <div className="mt-2 flex items-center left">
                 <Checkbox
                   id="missing-persons-data"
@@ -740,6 +815,44 @@ export const NavigationMenuSection = ({
                   Missing Persons
                 </label>
               </div>
+            </div>
+
+            <div className="ml-4">
+              <div className="mt-2 flex items-center">
+                <Checkbox
+                  id={SUICIDE_LAYER_ID}
+                  className="h-4 w-4 border border-white/70 bg-white/10 text-white"
+                  checked={selectedLayers.includes(SUICIDE_LAYER_ID)}
+                  onCheckedChange={(checked) => onLayerToggle?.(SUICIDE_LAYER_ID, checked === true)}
+                />
+                <label
+                  htmlFor={SUICIDE_LAYER_ID}
+                  className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura_PT_Book]"
+                >
+                  Suicide
+                </label>
+              </div>
+              {selectedLayers.includes(SUICIDE_LAYER_ID) && (
+                <p className="ml-[31px] mt-1 text-[11px] text-white/60 leading-snug [font-family:'Futura PT']">
+                  CDC death certificates, deaths per 100k by county, 2019–present. Use the timeline to pick the year. Crisis support: call or text 988.
+                </p>
+              )}
+              {selectedLayers.includes(SUICIDE_LAYER_ID) && (
+                <div className="ml-6 mt-2 mb-1 flex items-center">
+                  <Checkbox
+                    id={SUICIDE_FIREARM_LAYER_ID}
+                    className="h-3.5 w-3.5 border border-white/60 bg-white/10 text-white"
+                    checked={selectedLayers.includes(SUICIDE_FIREARM_LAYER_ID)}
+                    onCheckedChange={(checked) => onLayerToggle?.(SUICIDE_FIREARM_LAYER_ID, checked === true)}
+                  />
+                  <label
+                    htmlFor={SUICIDE_FIREARM_LAYER_ID}
+                    className="ml-2 text-white/90 text-[11px] leading-[100%] [font-family:'Futura PT']"
+                  >
+                    Firearm suicides only
+                  </label>
+                </div>
+              )}
             </div>
 
             <div className="ml-4">
@@ -760,6 +873,28 @@ export const NavigationMenuSection = ({
               {selectedLayers.includes("mass-shootings") && (
                 <p className="ml-[31px] mt-1 text-[11px] text-white/60 leading-snug [font-family:'Futura PT']">
                   Gun Violence Archive, 2014–present. 4+ victims shot. Circle size = total victims.
+                </p>
+              )}
+            </div>
+
+            <div className="ml-4">
+              <div className="mt-2 flex items-center">
+                <Checkbox
+                  id={KIDNAPPINGS_LAYER_ID}
+                  className="h-4 w-4 border border-white/70 bg-white/10 text-white"
+                  checked={selectedLayers.includes(KIDNAPPINGS_LAYER_ID)}
+                  onCheckedChange={(checked) => onLayerToggle?.(KIDNAPPINGS_LAYER_ID, checked === true)}
+                />
+                <label
+                  htmlFor={KIDNAPPINGS_LAYER_ID}
+                  className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura_PT_Book]"
+                >
+                  Kidnappings
+                </label>
+              </div>
+              {selectedLayers.includes(KIDNAPPINGS_LAYER_ID) && (
+                <p className="ml-[31px] mt-1 text-[11px] text-white/60 leading-snug [font-family:'Futura PT']">
+                  {KIDNAPPINGS_NOTE} Circle size = victims.
                 </p>
               )}
             </div>
