@@ -104,3 +104,42 @@ export function fbiStateSelectionHtml(opts: {
     <div style="opacity:0.75">${detail}</div>
   </div>`;
 }
+
+/** Popup shown on the map when a state is clicked. */
+export function fbiStatePopupHtml(opts: {
+  summary: FbiStateOffenseSummary | null;
+  year: string;
+  nationalRate: number | null;
+  layer: FbiStateOffenseLayer;
+}): string {
+  if (!opts.summary) {
+    return `<div style="color:#0c1022;">No data for this state.</div>`;
+  }
+  const summary = opts.summary;
+  const year = opts.year ? ` (${escapeHtml(opts.year)})` : "";
+  const gray = fbiStateGrayReason(summary);
+  let rateLine = "Not colored";
+  let detail = `${summary.offenses.toLocaleString()} reported · ${summary.coveragePct.toFixed(0)}% of residents covered`;
+  if (gray === "lowCoverage") {
+    detail = `Agencies cover ${summary.coveragePct.toFixed(0)}% of residents, under ${FBI_STATE_MIN_COVERAGE_PCT}%.`;
+  } else if (gray === "noneRecorded") {
+    detail = "Nothing was filed under these FBI codes.";
+  } else if (summary.ratePer100k != null) {
+    const rate = formatFbiRate(opts.layer, summary.ratePer100k);
+    let compare = "";
+    if (opts.nationalRate != null && opts.nationalRate > 0) {
+      const pct = ((summary.ratePer100k - opts.nationalRate) / opts.nationalRate) * 100;
+      const nation = formatFbiRate(opts.layer, opts.nationalRate);
+      if (Math.abs(pct) < 5) compare = ` Close to the US rate of ${nation}.`;
+      else if (pct > 0) compare = ` ${Math.round(pct)}% above the US rate of ${nation}.`;
+      else compare = ` ${Math.round(Math.abs(pct))}% below the US rate of ${nation}.`;
+    }
+    rateLine = `${rate} per 100k.${compare}`;
+  }
+  return `<div style="min-width:200px;color:#0c1022;font-size:13px;line-height:1.4;">
+    <div style="font-weight:700;font-size:15px;margin-bottom:2px;">${escapeHtml(summary.name)}${year}</div>
+    <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(opts.layer.title)}</div>
+    <div>${rateLine}</div>
+    <div style="margin-top:4px;color:#334155;">${detail}</div>
+  </div>`;
+}

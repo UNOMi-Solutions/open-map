@@ -40,8 +40,10 @@ import {
 } from "@/lib/splc-hate-map";
 import {
   fbiStateGrayReason,
+  fbiStatePopupHtml,
   fbiStateSelectionHtml,
   formatFbiRate,
+  type FbiStateOffenseLayer,
   type FbiStateOffenseResponse,
   type FbiStateOffenseSummary,
 } from "@/lib/fbiStateOffenses";
@@ -1885,6 +1887,22 @@ export default function LeafletMap({
     fbiStateByGeoid,
   ]);
 
+  // State outlines sit above the choropleth and receive the click. Read the
+  // latest layer here so that click still opens the state popup.
+  const fbiClickRef = useRef<{
+    layer: FbiStateOffenseLayer | null;
+    byGeoid: Record<string, FbiStateOffenseSummary>;
+    year: string;
+    nationalRate: number | null;
+  }>({ layer: null, byGeoid: {}, year: "", nationalRate: null });
+  fbiClickRef.current = {
+    layer: fbiStateLayer,
+    byGeoid: fbiStateByGeoid,
+    year: fbiState?.year ?? "",
+    nationalRate:
+      nationalSummary && "isFbiState" in nationalSummary ? nationalSummary.rate : null,
+  };
+
   /** Track when the user moves/zooms away from the default launch view */
   useEffect(() => {
     if (!mapReady || !mapRef.current) return;
@@ -2128,6 +2146,7 @@ export default function LeafletMap({
 
   useEffect(() => {
     setFbiSelectedGeoid(null);
+    mapRef.current?.closePopup();
   }, [fbiStateLayer?.id]);
 
   useEffect(() => {
@@ -2361,6 +2380,34 @@ export default function LeafletMap({
 
       layer.on("click", (e: L.LeafletMouseEvent) => {
       if (pinDropMode) {
+        return;
+      }
+      const fbi = fbiClickRef.current;
+      if (fbi.layer) {
+        if (e.originalEvent) L.DomEvent.stop(e.originalEvent);
+        L.DomEvent.stop(e);
+        const geoid = String(
+          (feature as { id?: unknown }).id ?? feature.properties?.GEOID ?? ""
+        ).padStart(2, "0");
+        if (!geoid || geoid === "00") return;
+        const alreadySelected = fbiSelectedRef.current === geoid;
+        setFbiSelectedGeoid(alreadySelected ? null : geoid);
+        if (alreadySelected) {
+          mapRef.current?.closePopup();
+          return;
+        }
+        const summary = fbi.byGeoid[geoid] ?? null;
+        (layer as L.Path)
+          .bindPopup(
+            fbiStatePopupHtml({
+              summary,
+              year: fbi.year,
+              nationalRate: fbi.nationalRate,
+              layer: fbi.layer,
+            }),
+            { maxWidth: 280, autoPan: true }
+          )
+          .openPopup();
         return;
       }
       // stop bubbling to map click handler
