@@ -56,7 +56,6 @@ import {
   stripIncidentSelections,
 } from "@/lib/disaster-incidents";
 import LoadingBar from "./sections/LoadingBar";
-import AdsterraBanner from "@/components/ads/AdsterraBanner";
 import {
   snapOnOrBefore,
   type TimelineDatasetMeta,

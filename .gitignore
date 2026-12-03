@@ -6,6 +6,9 @@ node_modules/
 .env.local
 .env.production
 
+# Handover secrets for the next team — send out of band, never commit
+handover/
+
 # Build output
 dist/
 build/
