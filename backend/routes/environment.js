@@ -11,6 +11,10 @@ import { response, Router } from "express";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import superfundRoutes from "./superfund.js";
+import energyPlantRoutes from "./energyPlants.js";
+import sewageDischargeRoutes from "./sewageDischarge.js";
+import environmentalRiskRoutes from "./environmentalRisks.js";
 import { getStormEventsSummary, getTornadoes, getDebrisFlows } from "../lib/stormEvents.js";
 import { getNationalRiskIndexSummary } from "../lib/nationalRiskIndex.js";
 import { getWildfires } from "../lib/wildfires.js";
@@ -24,6 +28,13 @@ import { getCached } from "../utils/dataCache.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const router = Router();
+
+// Adds EPA Superfund sites to the already-mounted environment data routes.
+router.use("/superfundSites", superfundRoutes);
+// Solar, wind, and hydro generators share one complete EIA reporting snapshot.
+router.use("/energyPlants", energyPlantRoutes);
+router.use("/sewageDischarge", sewageDischargeRoutes);
+router.use(environmentalRiskRoutes);
 
 // Cache for GHG emissions data
 let ghgEmissionsCache = null;
@@ -260,13 +271,13 @@ router.get("/groundwater", async (req, res) => {
             datetime = `${startDate.toISOString()}/${endDate.toISOString()}`;
         }
 
-       
-
-        
 
 
 
-        
+
+
+
+
 
 
         const response = await axios.get(
@@ -276,7 +287,7 @@ router.get("/groundwater", async (req, res) => {
                     parameter_code: "72019",
                     datetime,
 
-                   
+
                     limit: 100,
                     f: "json",
                 },
@@ -1798,8 +1809,8 @@ router.get("/noiseTransportation", async (req, res) => {
   }
 });
 
-// NASA GIBS satellite layers: 
-// tile template, available dates and legend for each requested GIBS identifier Read from NASA's WMTS capabilities (cached 6 h). 
+// NASA GIBS satellite layers:
+// tile template, available dates and legend for each requested GIBS identifier Read from NASA's WMTS capabilities (cached 6 h).
 // Tiles are loaded by browser from gibs.earthdata.nasa.gov, no key
 router.get("/nasaLayers", async (req, res) => {
   try {

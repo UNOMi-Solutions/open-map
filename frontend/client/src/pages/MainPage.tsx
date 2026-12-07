@@ -299,6 +299,10 @@ export default function MainPage() {
   const [showPoliceKillingData, setShowPoliceKillingData] = useState(false);
   const [showPoliceShootings, setShowPoliceShootings] = useState(false);
 
+  // Stores the Home Invasions layer visibility and selected reporting year.
+  const [showHomeInvasionData, setShowHomeInvasionData] = useState(false);
+  const [homeInvasionYear, setHomeInvasionYear] = useState(2026);
+
   // Props for missing persons data
   const [showMissingPersonsData, setShowMissingPersonsData] = useState(false);
 
@@ -313,6 +317,7 @@ export default function MainPage() {
     useState<HouseDistrictPartyMode>("both");
   /** CDC PLACES county choropleth; exclusive with census race/age/sex selection */
   const [healthMetricId, setHealthMetricId] = useState<string | null>(null);
+  const [overdosePeriod, setOverdosePeriod] = useState("latest");
 
   const handlePovertyDataMeta = useCallback(
     (latestYear: number, availableYears: number[]) => {
@@ -499,8 +504,20 @@ export default function MainPage() {
     const keepNonColored = (id: string) =>
       !HEALTH_ALL_LAYER_IDS.has(id) &&
       !STATE_CHOROPLETH_LAYER_IDS.has(id) &&
-      !ECONOMICS_LAYER_IDS.has(id);
+      !ECONOMICS_LAYER_IDS.has(id) &&
+      id !== "toxic-water-supply";
 
+    if (layerId === "toxic-water-supply" && checked) {
+      setSelectedLayers(prev => [...prev.filter(keepNonColored), layerId]);
+      setHealthMetricId(null);
+      setSelectedRaceCensusId("all");
+      setSelectedAgeGroupId(null);
+      setSelectedSexId(null);
+      setShowChoropleth(false);
+      setShowHomeInvasionData(false);
+      setPoliticalLayerIds(prev => prev.filter(id => !["red-blue-district", "electoral-college", "gerrymandering"].includes(id)));
+      return;
+    }
     if (STATE_CHOROPLETH_LAYER_IDS.has(layerId)) {
       if (checked) {
         setSelectedLayers((prev) => [
@@ -539,7 +556,7 @@ export default function MainPage() {
           ...prev.filter(keepNonColored),
           layerId,
         ]);
-        if (HEALTH_WIRED_LAYER_IDS.has(layerId)) {
+        if (HEALTH_WIRED_LAYER_IDS.has(layerId) || layerId === "drug-overdose-deaths") {
           setHealthMetricId(layerId);
           setSelectedRaceCensusId("all");
           setSelectedAgeGroupId(null);
@@ -596,6 +613,7 @@ export default function MainPage() {
   };
 
   const handlePoliticalLayerToggle = (layerId: string, checked: boolean) => {
+    if (checked && ["red-blue-district", "electoral-college", "gerrymandering"].includes(layerId)) setSelectedLayers(prev => prev.filter(id => id !== "toxic-water-supply"));
     setPoliticalLayerIds((prev) =>
       checked ? [...prev, layerId] : prev.filter((id) => id !== layerId)
     );
@@ -610,6 +628,8 @@ export default function MainPage() {
     setSelectedRaceCensusId("all");
     setSelectedSexId(null);
     setShowPoliceKillingData(false);
+    setShowHomeInvasionData(false);
+    setHomeInvasionYear(2026);
     setShowPoliceShootings(false);
     setShowMissingPersonsData(false);
     setShowConsentAgeData(false);
@@ -617,25 +637,29 @@ export default function MainPage() {
     setHouseDistrictPartyMode("both");
     setSearchQuery("");
     setHealthMetricId(null);
+    setOverdosePeriod("latest");
     setDatasetDates({});
   };
 
   /** Snapshot of the full map setup, saved as a profile's `config`. */
   const getCurrentConfig = (): Record<string, unknown> => ({
     mapPins,
-    selectedLayers,
+    selectedLayers, // Includes sewage outfalls and other Environment toggles in saved profiles and reset.
     choroplethMetric,
     showChoropleth,
     selectedAgeGroupId,
     selectedRaceCensusId,
     selectedSexId,
     showPoliceKillingData,
+    showHomeInvasionData,
+    homeInvasionYear,
     showPoliceShootings,
     showMissingPersonsData,
     showConsentAgeData,
     politicalLayerIds,
     houseDistrictPartyMode,
     healthMetricId,
+    overdosePeriod,
     searchQuery,
   });
 
@@ -676,6 +700,8 @@ export default function MainPage() {
     setSelectedRaceCensusId(c.selectedRaceCensusId ?? "all");
     setSelectedSexId(c.selectedSexId ?? null);
     setShowPoliceKillingData(!!c.showPoliceKillingData);
+    setShowHomeInvasionData(!!c.showHomeInvasionData);
+    setHomeInvasionYear(c.homeInvasionYear ?? 2026);
     setShowPoliceShootings(!!c.showPoliceShootings);
     setShowMissingPersonsData(!!c.showMissingPersonsData);
     setShowConsentAgeData(!!c.showConsentAgeData);
@@ -686,6 +712,7 @@ export default function MainPage() {
     );
     setHouseDistrictPartyMode(c.houseDistrictPartyMode ?? "both");
     setHealthMetricId(c.healthMetricId ?? null);
+    setOverdosePeriod(typeof c.overdosePeriod === "string" && /^(latest|20\d{2}-(0[1-9]|1[0-2]))$/.test(c.overdosePeriod) ? c.overdosePeriod : "latest");
     setSearchQuery(c.searchQuery ?? "");
     // Make sure the loaded configuration is actually visible.
     setShowLanding(false);
@@ -769,7 +796,7 @@ export default function MainPage() {
       );
     }
     setSelectedLayers((prev) =>
-      prev.filter((id) => !STATE_CHOROPLETH_LAYER_IDS.has(id) && !ECONOMICS_LAYER_IDS.has(id))
+      prev.filter((id) => !STATE_CHOROPLETH_LAYER_IDS.has(id) && !ECONOMICS_LAYER_IDS.has(id) && id !== "toxic-water-supply")
     );
   }, [selectedRaceCensusId, selectedAgeGroupId, selectedSexId, healthMetricId]);
 
@@ -779,7 +806,7 @@ export default function MainPage() {
       const next = !v;
       if (next) {
         setSelectedLayers((prev) =>
-          prev.filter((id) => !STATE_CHOROPLETH_LAYER_IDS.has(id) && !ECONOMICS_LAYER_IDS.has(id))
+          prev.filter((id) => !STATE_CHOROPLETH_LAYER_IDS.has(id) && !ECONOMICS_LAYER_IDS.has(id) && id !== "toxic-water-supply")
         );
       }
       return next;
@@ -1060,6 +1087,9 @@ export default function MainPage() {
                   showPoliceKillingData={showPoliceKillingData}
                   showPoliceShootings={showPoliceShootings}
 
+                  showHomeInvasionData={showHomeInvasionData}
+                  homeInvasionYear={homeInvasionYear}
+
                   showMissingPersonsData={showMissingPersonsData}
 
                   showMassShootings={selectedLayers.includes("mass-shootings")}
@@ -1134,12 +1164,22 @@ export default function MainPage() {
                   showGHGEmissions={selectedLayers.includes("ghg-emissions")}
                   showWasteTreatmentDisposal={selectedLayers.includes("waste-treatment-disposal")}
                   showDataCenters={selectedLayers.includes("data-centers")}
+                  showSuperfundSites={selectedLayers.includes("superfund-sites")}
+                  showEnergyPlants={selectedLayers.includes("energy-plants")}
+                  showSewageDischarge={selectedLayers.includes("sewage-discharge")}
+                  environmentalRiskSelections={selectedLayers}
+                  onEnvironmentalOptionChange={(name, value) => setSelectedLayers(prev => [
+                    ...prev.filter(id => !id.startsWith(`environment:${name}:`)), `environment:${name}:${value}`,
+                  ])}
+                  energyPlantTypes={(["solar", "wind", "hydro"] as const).filter((type) => !selectedLayers.includes(`energy-hide:${type}`))}
                   selectedAgeGroupId={selectedAgeGroupId}
                   selectedRaceCensusId={selectedRaceCensusId}
                   selectedSexId={selectedSexId}
                   politicalLayerIds={politicalLayerIds}
                   houseDistrictPartyMode={houseDistrictPartyMode}
                   healthMetricId={healthMetricId}
+                  overdosePeriod={overdosePeriod}
+                  onOverdosePeriodChange={setOverdosePeriod}
                   showBillionaires={selectedLayers.includes("billionaires")}
                   showSP500={selectedLayers.includes("sp500")}
                   showIncome={selectedLayers.includes("income")}
@@ -1272,6 +1312,14 @@ export default function MainPage() {
                   onTogglePoliceShootings={() => setShowPoliceShootings((v) => !v)}
 
                   onSetChoroplethActive={setShowChoropleth}
+
+                  showHomeInvasionData={showHomeInvasionData}
+                  onToggleHomeInvasionData={() => {
+                    if (!showHomeInvasionData) setSelectedLayers(prev => prev.filter(id => id !== "toxic-water-supply"));
+                    setShowHomeInvasionData(v => !v);
+                  }}
+                  homeInvasionYear={homeInvasionYear}
+                  onHomeInvasionYearChange={setHomeInvasionYear}
 
                   showMissingPersonsData={showMissingPersonsData}
                   onToggleMissingPersonsData={() => setShowMissingPersonsData((v) => !v)}
