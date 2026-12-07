@@ -1,4 +1,4 @@
-import { apiGet } from "./apiClient";
+import { apiGet, clearApiResponseCache } from "./apiClient";
 
 const CACHE_PREFIX = "openmap-api-cache:v1:";
 /** localStorage is typically ~5MB per origin; skip huge payloads (missing persons, police killings). */
@@ -25,16 +25,21 @@ export const CACHE_TTL = {
   LIVE_HAZARDS: 60 * 60 * 1000,
   /** Air quality — refresh more often. */
   AIR_QUALITY: 2 * 60 * 60 * 1000,
+  /** Groundwater measurements — refresh a few times per day. */
+  GROUNDWATER: 12 * 60 * 60 * 1000,
+  /** Invasive species occurrence data. */
+  INVASIVE_SPECIES: 24 * 60 * 60 * 1000,
   /** Politics - refreshes infrequently */
   POLITICS: 24 * 60 * 60 * 1000,
   /** Census ACS economic estimates. */
   ECONOMICS: 24 * 60 * 60 * 1000,
   TEST: 24 * 60,
   /** NOISE POLLUTION - refreshes infrequently on a multi-year cycle */
-  /** NOISE POLLUTION - infrequently on a multi-year cycle */
   NOISE_TRANSPORTATION: 7 * 24 * 60 * 60 * 1000,
   /** BTS rural access to intercity transportation — multi-year release cycle. */
   RURAL_ACCESS: 30 * 24 * 60 * 60 * 1000,
+  /** NASA GIBS layer metadata — NASA publishes a new day of imagery roughly daily. */
+  NASA_LAYERS: 6 * 60 * 60 * 1000,
 } as const;
 
 function storageKey(key: string): string {
@@ -65,7 +70,10 @@ function writeCache<T>(key: string, data: T): void {
     }
     localStorage.setItem(storageKey(key), serialized);
   } catch (err) {
+    // A full localStorage blocks saving the login token. Drop cached responses
+    // rather than keeping a session that account settings cannot use.
     console.warn("[apiCache] Failed to write cache for", key, err);
+    clearApiResponseCache();
   }
 }
 
@@ -74,19 +82,25 @@ function writeCache<T>(key: string, data: T): void {
  * @param cacheKey Stable identifier (e.g. `crime:murderByState`, `env:ghg:CA`)
  * @param path API path including query string if needed
  * @param ttlMs Max age before refetching
+ * @param options.forceRefresh Skip a fresh cache entry and fetch again
+ * @param options.timeoutMs Abort the API request after this many milliseconds
  */
 export async function cachedApiGet<T>(
   cacheKey: string,
   path: string,
   ttlMs: number,
-  options?: { forceRefresh?: boolean },
+  options?: { forceRefresh?: boolean; timeoutMs?: number },
 ): Promise<T> {
   if (!options?.forceRefresh) {
     const cached = readCache<T>(cacheKey, ttlMs);
     if (cached !== null) return cached;
   }
 
-  const data = await apiGet<T>(path);
+  const requestOptions =
+    options?.timeoutMs === undefined
+      ? undefined
+      : { signal: AbortSignal.timeout(options.timeoutMs) };
+  const data = await apiGet<T>(path, requestOptions);
   writeCache(cacheKey, data);
   return data;
 }

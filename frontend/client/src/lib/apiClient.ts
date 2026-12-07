@@ -14,13 +14,46 @@ export function apiUrl(path: string): string {
 /** localStorage key for the logged-in user's JWT. */
 const AUTH_TOKEN_KEY = "openmap_auth_token";
 
-/** Persists (or clears) the JWT issued at login so the session survives refresh. */
-export function setAuthToken(token: string | null): void {
+/** Map responses cached in localStorage. These can fill the browser quota and then block saving the login. */
+const API_CACHE_PREFIX = "openmap-api-cache:v1:";
+
+/** Drops cached map responses so a login token can be stored. */
+export function clearApiResponseCache(): void {
   try {
-    if (token) localStorage.setItem(AUTH_TOKEN_KEY, token);
-    else localStorage.removeItem(AUTH_TOKEN_KEY);
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(API_CACHE_PREFIX)) keys.push(key);
+    }
+    for (const key of keys) localStorage.removeItem(key);
   } catch {
-    // localStorage may be unavailable (private mode); auth simply won't persist.
+    // localStorage may be unavailable.
+  }
+}
+
+function writeAuthToken(token: string | null): void {
+  if (token) localStorage.setItem(AUTH_TOKEN_KEY, token);
+  else localStorage.removeItem(AUTH_TOKEN_KEY);
+}
+
+/**
+ * Persists (or clears) the JWT issued at login so the session survives refresh.
+ * Returns false when the browser refused to store it.
+ */
+export function setAuthToken(token: string | null): boolean {
+  try {
+    writeAuthToken(token);
+    return true;
+  } catch {
+    // The map cache often fills localStorage. Drop it and try once more so
+    // sign-in is not silently discarded.
+    try {
+      clearApiResponseCache();
+      writeAuthToken(token);
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
 
@@ -190,6 +223,14 @@ export function deleteAccount(payload: {
 
 export function fetchSubscription(): Promise<SubscriptionSummary> {
   return request("GET", "/api/v1/stripe/subscription");
+}
+
+/**
+ * Writes a completed Stripe Checkout onto the account. Called when Stripe
+ * redirects back, so the plan is saved even if the webhook has not arrived.
+ */
+export function confirmCheckout(sessionId: string): Promise<SubscriptionSummary> {
+  return request("POST", "/api/v1/stripe/confirm-checkout", { sessionId });
 }
 
 /** Cancels at the end of the paid period; access continues until then. */

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import BreastCancerIncidenceChoropleth from "./BreastCancerIncidenceChoropleth";
 import {
   MapContainer,
   GeoJSON,
@@ -25,7 +26,7 @@ import type { Topology } from "topojson-specification";
 import { feature as topojsonFeature } from "topojson-client";
 import { patchLeafletIcons } from "@/lib/leaflet-icons";
 import { cachedApiGet, CACHE_TTL } from "@/lib/apiCache";
-import type { TimelineDateRange } from "@/lib/timeline";
+import type { TimelineDatasetMeta, TimelineDateRange } from "@/lib/timeline";
 import { CENSUS_AGE_GROUPS } from "@/lib/census-age-groups";
 import {
   getHealthChoroplethColors,
@@ -37,35 +38,81 @@ import {
   SPLC_HATE_MAP_LABEL,
   SPLC_HATE_MAP_SOURCE_CREDIT,
 } from "@/lib/splc-hate-map";
+import {
+  fbiStateGrayReason,
+  fbiStateSelectionHtml,
+  formatFbiRate,
+  type FbiStateOffenseLayer,
+  type FbiStateOffenseResponse,
+  type FbiStateOffenseSummary,
+} from "@/lib/fbiStateOffenses";
+import { SHOPLIFTING_LAYER } from "@/lib/shoplifting";
+import { RAPE_LAYER } from "@/lib/rape";
+import { HUMAN_TRAFFICKING_LAYER } from "@/lib/humanTrafficking";
+import { HOMICIDE_LAYER } from "@/lib/homicide";
+import { ARRESTS_LAYER } from "@/lib/arrests";
+import { FIPS_TO_STATE } from "@/lib/fips-to-state";
 import InsetMap from "./InsetMap";
 import * as turf from "@turf/turf";
 
-// State markers with Homicide Data
-import HomicideMarkers from "./HomicideMarkers";
 
 // Oil spill incidents data
 import OilSpillMarkers from "./OilSpillMarkers";
+import OilDrillingMarkers from "./OilDrillingMarkers";
 import MassShootingMarkers from "./MassShootingMarkers";
-
+import KidnappingMarkers from "./KidnappingMarkers";
+import HeartDiseaseMortalityMarkers from "./HeartDiseaseMortalityMarkers";
 // Air quality data
 import AirQualityMarkers from "./AirQualityMarkers";
 
+//Groundwater levels data
+import PovertyRateLayer from "./PovertyRateLayer";
+import MedianIncomeLayer from "./MedianIncomeLayer";
+import GroundwaterMarkers from "./GroundwaterMarkers";
+
+//Invasive Species data
+import InvasiveSpeciesMarkers from "./InvasiveSpeciesMarkers";
 // Noise pollution data
 import NoisePollutionLayer from "./NoisePollutionLayer";
 
+import DamMarkers from "./DamMarkers";
+
 // Rural access to intercity transportation (BTS)
 import RuralAccessChoropleth from "./RuralAccessChoropleth";
+import SuicideChoropleth from "./SuicideChoropleth";
+
+// NASA satellite layers (GIBS) – one component for every NASA layer
+import NasaLayers from "./NasaLayers";
+import MapRail from "./MapRail";
 
 // Waste treatment/disposal sites data
 import WasteTreatmentDisposalMarkers from "./WasteTreatmentDisposalMarkers";
 
+//Invasive Plants data
+import InvasivePlantMarkers from "./InvasivePlantMarkers";
+
+//Invasive Insects data
+import InvasiveInsectMarkers from "./InvasiveInsectMarkers";
+
+//Invasive Mammal data
+import InvasiveMammalMarkers from "./InvasiveMammalMarkers";
+
+//Invasive Reptile data
+import InvasiveReptileMarkers from "./InvasiveReptileMarkers";
+
+//Invasive Bird data
+import InvasiveBirdMarkers from "./InvasiveBirdMarkers";
+
+//Invasive Amphibians data
+import InvasiveAmphibianMarkers from "./InvasiveAmphibianMarkers";
+
 // Police Killing Data
 import PoliceKillings from "./PoliceKillings";
+import PoliceShootings from "./PoliceShootings";
 
-// State markers with arrest data
-import ArrestMarkers from "./ArrestMarkers";
 import MissingPersons from "./MissingPersons";
 import ConsentAge from "./ConsentAge";
+import ArsonMap from "./ArsonMap";
 
 // GHG emissions facilities data
 import GhgEmissionsMarkers from "./GhgEmissionsMarkers";
@@ -83,6 +130,8 @@ import VolcanoMarkers from "./VolcanoMarkers";
 import TsunamiMarkers from "./TsunamiMarkers";
 import DroughtLayer from "./DroughtLayer";
 import SenatorMarkers from "./SenatorMarkers";
+import BillionaireMarkers from "./BillionaireMarkers";
+import SP500Markers from "./SP500Markers";
 import GovernorMarkers from "./GovernorMarkers";
 import GerrymanderingMarkers from "./GerrymanderingMarkers";
 import PresidentMarker from "./PresidentMarker";
@@ -144,7 +193,7 @@ function isState(
 }
 
 /*This object is utilized by getStateCode function.  When a user clicks on a state
-on the map, the function gets the state code so the backend route can fetch the 
+on the map, the function gets the state code so the backend route can fetch the
 corresponding data for that state*/
 const STATE_NAME_TO_CODE: Record<string, string> = {
   Alabama: "AL", Alaska: "AK", Arizona: "AZ", Arkansas: "AR", California: "CA", Colorado: "CO",
@@ -251,6 +300,27 @@ const ACS_ECONOMIC_FIRST_YEAR = 2009;
 const ACS_ECONOMIC_LATEST_YEAR = 2024;
 const UNEMPLOYMENT_FIRST_YEAR = 1990;
 
+/** Jan 1 of each given year, as UTC timestamps (annual datasets on the timeline). */
+const yearStarts = (years: number[]) => [...years].sort((a, b) => a - b).map((y) => Date.UTC(y, 0, 1));
+const ACS_YEAR_DATES = yearStarts(
+  Array.from({ length: ACS_ECONOMIC_LATEST_YEAR - ACS_ECONOMIC_FIRST_YEAR + 1 }, (_, i) => ACS_ECONOMIC_FIRST_YEAR + i),
+);
+/** The first of every month from `start` through `end` (monthly datasets on the timeline). */
+function monthStarts(start: number, end: number) {
+  const out: number[] = [];
+  const d = new Date(start);
+  for (let t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); t <= end; ) {
+    out.push(t);
+    const next = new Date(t);
+    t = Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 1);
+  }
+  return out;
+}
+/** Same object until start or end changes, so effects that depend on it do not refetch. */
+function useStableRange(range: TimelineDateRange | null) {
+  return useMemo(() => range, [range?.start, range?.end]);
+}
+
 /** Approximate US national totals (2020 Census) for choropleth summary popup */
 const US_TOTAL_POPULATION = 331_900_000;
 const US_NATIONAL_CHOROPLETH_TOTALS: Partial<
@@ -327,14 +397,14 @@ function geometryContainsPoint(
   point: [number, number]
 ): boolean {
   if (!geometry) return false;
-  
+
   // Turf expects [lng, lat] format for points
   const turfPoint = turf.point([point[0], point[1]]);
-  
+
   try {
     // Convert geometry to Turf feature
     const feature = turf.feature(geometry);
-    
+
     // Use Turf's booleanPointInPolygon for accurate point-in-polygon testing
     // Cast to any to handle all geometry types (Turf handles this internally)
     return turf.booleanPointInPolygon(turfPoint, feature as any, {
@@ -389,13 +459,7 @@ export default function LeafletMap({
   showChoropleth = true,
 
   showPoliceKillingData = false,
-
-  showMurderData = false,
-  murderCategory = "victim",
-  murderAttribute = "age",
-
-  arrestCategory = "Arrestee Sex",
-  showArrestData = false,
+  showPoliceShootings = false,
 
   showHomeInvasionData = false,
   homeInvasionYear = 2026,
@@ -403,18 +467,45 @@ export default function LeafletMap({
   showMissingPersonsData = false,
 
   showMassShootings = false,
+  showKidnappings = false,
+  showSuicideMap = false,
+  suicideFirearmOnly = false,
 
   showConsentAgeData = false,
+  showArsonData = false,
   showAlprCameras = false,
   alprFlockOnly = false,
 
   /*toggle environmental information */
-  showOilSpills = false,  
+  showOilSpills = false,
+  showOilDrillingLocations = false,
+  showHeartDiseaseMortality = false,
   showAirQuality = false,
+  showDams = false,
+  selectedDamHazard = "all",
+  selectedDamYear = "all",
+  showPovertyRate = false,
+  socialPovertyYear = 2024,
+  showMedianIncome = false,
+  medianIncomeYear = 2024,
+  showGroundwaterLevels = false,
+  selectedGroundwaterYear = "all",
+  showInvasiveSpecies = false,
+  showInvasivePlants = false,
+  showInvasiveInsects = false,
+  showInvasiveMammals = false,
+  showInvasiveReptiles = false,
+  showInvasiveBirds = false,
+  showInvasiveAmphibians = false,
+  selectedInvasiveYear = "all",
   showNoisePollution = false,
   showRuralAccess = false,
+  showBreastCancerIncidence = false,
   ruralAccessYear = 2021,
   onRuralAccessYearChange,
+  nasaLayerIds = [],
+  datasetRanges,
+  datasetColors,
   showGHGEmissions = false,
   showWasteTreatmentDisposal = false,
   showEarthquakes = false,
@@ -447,6 +538,8 @@ export default function LeafletMap({
   healthMetricId = null,
   overdosePeriod = "latest",
   onOverdosePeriodChange = () => {},
+  showBillionaires = false,
+  showSP500 = false,
   showIncome = false,
   showHighIncomeHouseholds = false,
   showUnemployment = false,
@@ -455,10 +548,16 @@ export default function LeafletMap({
   povertyAvailableYears = [],
   onPovertyDataMeta,
   showSplcHateMap = false,
+  showHomicideMap = false,
+  showArrestMap = false,
+  showShopliftingMap = false,
+  showRapeMap = false,
+  showHumanTraffickingMap = false,
 
   timelineRange = null,
   onDateRangeChange,
   timelineVisible = false,
+  rightRailAd,
 }: {
   loading?: boolean;
   // Required: marker children call this unconditionally, and every code path
@@ -474,34 +573,61 @@ export default function LeafletMap({
   showChoropleth?: boolean;
 
   showPoliceKillingData?: boolean;
-  
-  showMurderData?: boolean;
-  murderCategory?: string;
-  murderAttribute?: string;
-
-  arrestCategory?: string;
-  showArrestData?: boolean;
+  showPoliceShootings?: boolean;
 
   showHomeInvasionData?: boolean;
   homeInvasionYear?: number;
 
   showMissingPersonsData?: boolean;
+  missingPersonQ?: string;
+  missingPersonYear?: any;
 
   /** Gun Violence Archive mass shootings, via The Trace's Data Hub */
   showMassShootings?: boolean;
-
+  /** FBI NIBRS kidnapping/abduction victims by agency (/api/v1/crime/kidnappings) */
+  showKidnappings?: boolean;
+  /** CDC suicide deaths per 100k by county (/api/v1/crime/suicideByCounty) */
+  showSuicideMap?: boolean;
+  suicideFirearmOnly?: boolean;
   showConsentAgeData?: boolean;
+  showArsonData?: boolean;
   /** OpenStreetMap ALPR cameras, including Flock Safety */
   showAlprCameras?: boolean;
   alprFlockOnly?: boolean;
   showOilSpills?: boolean;
+  showOilDrillingLocations?: boolean;
+  showHeartDiseaseMortality?: boolean;
   showAirQuality?: boolean;
+  showDams?: boolean;
+  selectedDamHazard?: string;
+  selectedDamYear?: string;
+  showPovertyRate?: boolean;
+  socialPovertyYear?: number;
+  showMedianIncome?: boolean;
+  medianIncomeYear?: number;
+  showGroundwaterLevels?: boolean;
+  selectedGroundwaterYear: string;
+  showInvasiveSpecies?: boolean;
+  showInvasivePlants?: boolean;
+  showInvasiveInsects?: boolean;
+  showInvasiveMammals?: boolean;
+  showInvasiveReptiles?: boolean;
+  showInvasiveBirds?: boolean;
+  showInvasiveAmphibians?: boolean;
+  selectedInvasiveYear?: string;
   showGHGEmissions?: boolean;
   showNoisePollution?: boolean;
-  showRuralAccess?: boolean;  
+  showRuralAccess?: boolean;
+  showBreastCancerIncidence?: boolean;
   ruralAccessYear?: number;
   onRuralAccessYearChange?: (year: number) => void;
-  
+  /** Sidebar ids of the selected NASA satellite layers ("nasa:<id>") */
+  nasaLayerIds?: string[];
+  /** Day picked on the timeline for each single-date dataset (economics, NASA), keyed by dataset id */
+  datasetRanges?: Record<string, TimelineDateRange>;
+  /** Timeline colour of each single-date dataset, used to outline its legend */
+  datasetColors?: Record<string, string>;
+
   showWasteTreatmentDisposal?: boolean;
   showEarthquakes?: boolean;
   earthquakeMinMagnitude?: number | null;
@@ -539,6 +665,8 @@ export default function LeafletMap({
   healthMetricId?: string | null;
   overdosePeriod?: string;
   onOverdosePeriodChange?: (period: string) => void;
+  showBillionaires?: boolean;
+  showSP500?: boolean;
   showIncome?: boolean;
   showHighIncomeHouseholds?: boolean;
   showUnemployment?: boolean;
@@ -548,15 +676,38 @@ export default function LeafletMap({
   onPovertyDataMeta?: (latestYear: number, availableYears: number[]) => void;
   /** SPLC Hate Map-derived group counts by state GEOID (/data/splc/by-state-geoid.json) */
   showSplcHateMap?: boolean;
+  /** FBI summarized homicide rate by state (/api/v1/crime/homicideByState) */
+  showHomicideMap?: boolean;
+  /** FBI arrest rate by state (/api/v1/crime/arrestRateByState) */
+  showArrestMap?: boolean;
+  /** FBI NIBRS shoplifting rate by state (/api/v1/crime/shopliftingByState) */
+  showShopliftingMap?: boolean;
+  /** FBI reported rape rate by state (/api/v1/crime/rapeByState) */
+  showRapeMap?: boolean;
+  /** FBI NIBRS human trafficking rate by state (/api/v1/crime/humanTraffickingByState) */
+  showHumanTraffickingMap?: boolean;
 
   timelineRange?: TimelineDateRange | null;
-  onDateRangeChange: (datasetId: string, range: TimelineDateRange | null) => void;
+  onDateRangeChange: (datasetId: string, range: TimelineDateRange | null, meta?: TimelineDatasetMeta) => void;
   timelineVisible?: boolean;
+  /** Sponsored unit shown under the legends in the map's right column */
+  rightRailAd?: ReactNode;
 }) {
   const politicalDistrictsActive =
     politicalLayerIds.includes("red-blue-district") ||
     politicalLayerIds.includes("electoral-college") ||
     politicalLayerIds.includes("gerrymandering");
+  const fbiStateLayer = showHomicideMap
+    ? HOMICIDE_LAYER
+    : showArrestMap
+      ? ARRESTS_LAYER
+      : showShopliftingMap
+        ? SHOPLIFTING_LAYER
+        : showRapeMap
+          ? RAPE_LAYER
+          : showHumanTraffickingMap
+            ? HUMAN_TRAFFICKING_LAYER
+            : null;
   const choroplethVisible =
     (showChoropleth ||
       Boolean(healthMetricId) ||
@@ -564,14 +715,19 @@ export default function LeafletMap({
       showHighIncomeHouseholds ||
       showUnemployment ||
       showPoverty ||
-      showSplcHateMap) &&
+      showSplcHateMap ||
+      fbiStateLayer != null) &&
     !politicalDistrictsActive && healthMetricId !== "drug-overdose-deaths" && !environmentalRiskSelections.includes("toxic-water-supply");
 
   const mapRef = useRef<LeafletMapType | null>(null);
+  const stateOutlineRef = useRef<L.GeoJSON | null>(null);
   const choroplethLayerRef = useRef<L.GeoJSON | null>(null);
   const choroplethRendererRef = useRef<L.Renderer | null>(null);
   const choroplethLegendRef = useRef<L.Control | null>(null);
   const choroplethLegendElRef = useRef<HTMLDivElement | null>(null);
+  const [fbiSelectedGeoid, setFbiSelectedGeoid] = useState<string | null>(null);
+  const fbiSelectedRef = useRef<string | null>(null);
+  fbiSelectedRef.current = fbiSelectedGeoid;
   const suppressClear = useRef(false);
   const hasInitialFit = useRef(false);
   const isDefaultView = useRef(true);
@@ -614,6 +770,8 @@ export default function LeafletMap({
     Record<string, number> | null
   >(null);
   const [incomeDataYear, setIncomeDataYear] = useState<number | null>(null);
+  /** Newest month BLS actually has (data lags a couple of months); null until the first response */
+  const [unemploymentLatestMonth, setUnemploymentLatestMonth] = useState<number | null>(null);
   const [highIncomeHouseholdValueByGeoid, setHighIncomeHouseholdValueByGeoid] = useState<
     Record<string, number> | null
   >(null);
@@ -629,6 +787,11 @@ export default function LeafletMap({
   const [splcByStateGeoid, setSplcByStateGeoid] = useState<
     Record<string, number> | null
   >(null);
+  /** Loaded FBI state offense responses, keyed by layer id */
+  const [fbiStateResponses, setFbiStateResponses] = useState<
+    Record<string, FbiStateOffenseResponse>
+  >({});
+  const fbiState = fbiStateLayer ? fbiStateResponses[fbiStateLayer.id] ?? null : null;
   const [mapReady, setMapReady] = useState(false);
   const setMapInstanceRef = useCallback((map: LeafletMapType | null) => {
     mapRef.current = map;
@@ -642,10 +805,12 @@ export default function LeafletMap({
   const [zoom, setZoom] = useState<number | null>(null);
 
   const mapSectionRef = useRef<HTMLDivElement>(null);
-  const markerTimelineRange =
-    showIncome || showHighIncomeHouseholds || showUnemployment || showPoverty
-    ? null
-    : timelineRange;
+  // Span datasets use the shared range; each economic layer uses its own day from the timeline
+  const markerTimelineRange = timelineRange;
+  const incomeRange = useStableRange(datasetRanges?.["economics-income"] ?? null);
+  const highIncomeRange = useStableRange(datasetRanges?.["economics-high-income"] ?? null);
+  const unemploymentRange = useStableRange(datasetRanges?.["economics-unemployment"] ?? null);
+  const povertyRange = useStableRange(datasetRanges?.["economics-poverty"] ?? null);
 
   // Bradyn, again this line is breaking my pins
   // Please let me know if it is required but I will comment
@@ -991,13 +1156,15 @@ export default function LeafletMap({
     onDateRangeChange("economics-income", {
       start: Date.UTC(ACS_ECONOMIC_FIRST_YEAR, 0, 1),
       end: Date.UTC(ACS_ECONOMIC_LATEST_YEAR, 11, 31),
-    });
-    const timelineYear = timelineRange
-      ? new Date(timelineRange.end).getUTCFullYear()
+    }, { label: "Median Household Income", single: true, availableDates: ACS_YEAR_DATES });
+    // With a timeline, wait one render for this layer's day (saved or newest) before fetching
+    if (datasetRanges && !incomeRange) return;
+    const timelineYear = incomeRange
+      ? new Date(incomeRange.end).getUTCFullYear()
       : ACS_ECONOMIC_LATEST_YEAR;
     const year = Math.min(timelineYear, ACS_ECONOMIC_LATEST_YEAR);
-    const timelineStartYear = timelineRange
-      ? new Date(timelineRange.start).getUTCFullYear()
+    const timelineStartYear = incomeRange
+      ? new Date(incomeRange.start).getUTCFullYear()
       : ACS_ECONOMIC_FIRST_YEAR;
     if (year < ACS_ECONOMIC_FIRST_YEAR || timelineStartYear > year) {
       setIncomeValueByGeoid(null);
@@ -1040,7 +1207,7 @@ export default function LeafletMap({
       cancelled = true;
       setLoading(false);
     };
-  }, [showIncome, timelineRange, onDateRangeChange]);
+  }, [showIncome, incomeRange, onDateRangeChange]);
 
   /** ACS share of households earning $200,000 or more for the selected year */
   useEffect(() => {
@@ -1053,13 +1220,15 @@ export default function LeafletMap({
     onDateRangeChange("economics-high-income", {
       start: Date.UTC(ACS_ECONOMIC_FIRST_YEAR, 0, 1),
       end: Date.UTC(ACS_ECONOMIC_LATEST_YEAR, 11, 31),
-    });
-    const timelineYear = timelineRange
-      ? new Date(timelineRange.end).getUTCFullYear()
+    }, { label: "High-Income Households", single: true, availableDates: ACS_YEAR_DATES });
+    // With a timeline, wait one render for this layer's day (saved or newest) before fetching
+    if (datasetRanges && !highIncomeRange) return;
+    const timelineYear = highIncomeRange
+      ? new Date(highIncomeRange.end).getUTCFullYear()
       : ACS_ECONOMIC_LATEST_YEAR;
     const year = Math.min(timelineYear, ACS_ECONOMIC_LATEST_YEAR);
-    const timelineStartYear = timelineRange
-      ? new Date(timelineRange.start).getUTCFullYear()
+    const timelineStartYear = highIncomeRange
+      ? new Date(highIncomeRange.start).getUTCFullYear()
       : ACS_ECONOMIC_FIRST_YEAR;
     if (year < ACS_ECONOMIC_FIRST_YEAR || timelineStartYear > year) {
       setHighIncomeHouseholdValueByGeoid(null);
@@ -1102,7 +1271,7 @@ export default function LeafletMap({
       cancelled = true;
       setLoading(false);
     };
-  }, [showHighIncomeHouseholds, timelineRange, onDateRangeChange]);
+  }, [showHighIncomeHouseholds, highIncomeRange, onDateRangeChange]);
 
   /** BLS Local Area Unemployment Statistics for the selected timeline month */
   useEffect(() => {
@@ -1113,13 +1282,17 @@ export default function LeafletMap({
       return;
     }
     const now = new Date();
-    const latestMonth = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+    const currentMonth = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+    // Offer months up to the newest one with data once known, so the timeline matches the map
+    const latestMonth = unemploymentLatestMonth ?? currentMonth;
     onDateRangeChange("economics-unemployment", {
       start: Date.UTC(UNEMPLOYMENT_FIRST_YEAR, 0, 1),
       end: latestMonth,
-    });
+    }, { label: "Unemployment", single: true, availableDates: monthStarts(Date.UTC(UNEMPLOYMENT_FIRST_YEAR, 0, 1), latestMonth) });
+    // With a timeline, wait one render for this layer's day (saved or newest) before fetching
+    if (datasetRanges && !unemploymentRange) return;
     const selectedDate = new Date(
-      Math.min(timelineRange?.end ?? now.getTime(), now.getTime()),
+      Math.min(unemploymentRange?.end ?? now.getTime(), now.getTime()),
     );
     const selectedYear = selectedDate.getUTCFullYear();
     if (selectedYear != null && selectedYear < UNEMPLOYMENT_FIRST_YEAR) {
@@ -1152,8 +1325,13 @@ export default function LeafletMap({
         if (cancelled) return;
         const availableMonths = response.months?.filter((month) => month.counties.length);
         const selectedPeriod = availableMonths?.[availableMonths.length - 1];
-        if (selectedPeriod && timelineRange) {
-          const rangeStart = new Date(timelineRange.start);
+        // Asked up to the current month: the newest month returned is the newest that exists
+        if (selectedPeriod && selectedMonth >= `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`) {
+          setUnemploymentLatestMonth(Date.UTC(selectedPeriod.year, Number(selectedPeriod.period.slice(1)) - 1, 1));
+        }
+        // A single picked day shows the latest month on or before it; a span keeps months inside it
+        if (selectedPeriod && unemploymentRange && unemploymentRange.start !== unemploymentRange.end) {
+          const rangeStart = new Date(unemploymentRange.start);
           const rangeStartMonth = rangeStart.getUTCFullYear() * 100
             + rangeStart.getUTCMonth() + 1;
           const monthNumber = Number(selectedPeriod.period.slice(1));
@@ -1196,7 +1374,7 @@ export default function LeafletMap({
       cancelled = true;
       setLoading(false);
     };
-  }, [showUnemployment, timelineRange, onDateRangeChange]);
+  }, [showUnemployment, unemploymentRange, unemploymentLatestMonth, onDateRangeChange]);
 
   /** Latest available SAIPE poverty rate by county GEOID */
   useEffect(() => {
@@ -1210,13 +1388,14 @@ export default function LeafletMap({
       onDateRangeChange("economics-poverty", {
         start: Date.UTC(Math.min(...povertyAvailableYears), 0, 1),
         end: Date.UTC(Math.max(...povertyAvailableYears), 11, 31),
-      });
+      }, { label: "Poverty", single: true, availableDates: yearStarts(povertyAvailableYears) });
     }
-    const timelineYear = timelineRange
-      ? new Date(timelineRange.end).getUTCFullYear()
+    if (datasetRanges && povertyAvailableYears.length && !povertyRange && povertyYear == null) return;
+    const timelineYear = povertyRange
+      ? new Date(povertyRange.end).getUTCFullYear()
       : null;
-    const timelineStartYear = timelineRange
-      ? new Date(timelineRange.start).getUTCFullYear()
+    const timelineStartYear = povertyRange
+      ? new Date(povertyRange.start).getUTCFullYear()
       : null;
     const timelinePovertyYear = timelineYear == null
       ? null
@@ -1264,7 +1443,7 @@ export default function LeafletMap({
         onDateRangeChange("economics-poverty", {
           start: Date.UTC(Math.min(...response.availableYears), 0, 1),
           end: Date.UTC(Math.max(...response.availableYears), 11, 31),
-        });
+        }, { label: "Poverty", single: true, availableDates: yearStarts(response.availableYears) });
         onPovertyDataMeta?.(response.latestYear, response.availableYears);
       })
       .catch((error) => {
@@ -1285,7 +1464,7 @@ export default function LeafletMap({
     showPoverty,
     povertyYear,
     povertyAvailableYears,
-    timelineRange,
+    povertyRange,
     onPovertyDataMeta,
     onDateRangeChange,
   ]);
@@ -1326,6 +1505,37 @@ export default function LeafletMap({
       cancelled = true;
     };
   }, [showSplcHateMap]);
+
+  /** FBI state offense layer: yearly totals, rate and coverage by state */
+  useEffect(() => {
+    if (!fbiStateLayer || fbiState) return;
+    let cancelled = false;
+    setLoading(true);
+    cachedApiGet<FbiStateOffenseResponse>(
+      `crime:${fbiStateLayer.endpoint}`,
+      `/api/v1/crime/${fbiStateLayer.endpoint}`,
+      CACHE_TTL.CRIME,
+    )
+      .then((data) => {
+        if (!cancelled)
+          setFbiStateResponses((prev) => ({ ...prev, [fbiStateLayer.id]: data }));
+      })
+      .catch((e) => console.error(`${fbiStateLayer.label} data load failed:`, e))
+      .finally(() => setLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [fbiStateLayer, fbiState]);
+
+  const fbiStateByGeoid = useMemo(() => {
+    const byGeoid: Record<string, FbiStateOffenseSummary> = {};
+    if (!fbiState) return byGeoid;
+    for (const [fips, state] of Object.entries(FIPS_TO_STATE)) {
+      const summary = fbiState.data?.[state];
+      if (summary) byGeoid[fips] = summary;
+    }
+    return byGeoid;
+  }, [fbiState]);
 
   /** Load choropleth polygons (counties topojson -> GeoJSON) */
   useEffect(() => {
@@ -1435,11 +1645,18 @@ export default function LeafletMap({
   }, [statesFC]);
 
   const choroplethFeatureCollection = useMemo(() => {
-    if (showSplcHateMap) return statesNormalizedGeo;
+    if (showSplcHateMap || fbiStateLayer) return statesNormalizedGeo;
     return choroplethGeo;
-  }, [showSplcHateMap, statesNormalizedGeo, choroplethGeo]);
+  }, [showSplcHateMap, fbiStateLayer, statesNormalizedGeo, choroplethGeo]);
 
   const metricByGeoId = useMemo(() => {
+    if (fbiStateLayer) {
+      const rates: Record<string, number> = {};
+      for (const [geoid, s] of Object.entries(fbiStateByGeoid)) {
+        if (s.ratePer100k != null && !fbiStateGrayReason(s)) rates[geoid] = s.ratePer100k;
+      }
+      return rates;
+    }
     if (showSplcHateMap) {
       if (splcByStateGeoid && Object.keys(splcByStateGeoid).length > 0) {
         return splcByStateGeoid;
@@ -1507,6 +1724,8 @@ export default function LeafletMap({
     incomeValueByGeoid,
     showSplcHateMap,
     splcByStateGeoid,
+    fbiStateLayer,
+    fbiStateByGeoid,
   ]);
 
   const choroplethValueByGeoid = useMemo(() => {
@@ -1514,11 +1733,11 @@ export default function LeafletMap({
   }, [metricByGeoId]);
 
   const activeChoroplethColors = useMemo(() => {
-    if (showSplcHateMap) return [...HEALTH_CHOROPLETH_COLORS_NEGATIVE];
+    if (showSplcHateMap || fbiStateLayer) return [...HEALTH_CHOROPLETH_COLORS_NEGATIVE];
     if (healthMetricId) return getHealthChoroplethColors(healthMetricId);
     if (showIncome || showHighIncomeHouseholds) return INCOME_CHOROPLETH_COLORS;
     return CHOROPLETH_COLORS;
-  }, [healthMetricId, showHighIncomeHouseholds, showIncome, showSplcHateMap]);
+  }, [healthMetricId, showHighIncomeHouseholds, showIncome, showSplcHateMap, fbiStateLayer]);
 
   const choroplethBreaks = useMemo(() => {
     const values = Array.from(choroplethValueByGeoid.values()).sort(
@@ -1547,6 +1766,7 @@ export default function LeafletMap({
   const formatMetricValue = useCallback(
     (value: number | undefined) => {
       if (value == null || Number.isNaN(value)) return "N/A";
+      if (fbiStateLayer) return formatFbiRate(fbiStateLayer, value);
       if (showSplcHateMap)
         return `${Math.round(value)} group${Math.round(value) === 1 ? "" : "s"}`;
       if (showHighIncomeHouseholds) return `${value.toFixed(1)}%`;
@@ -1566,6 +1786,7 @@ export default function LeafletMap({
       showPoverty,
       showSplcHateMap,
       showUnemployment,
+      fbiStateLayer,
     ]
   );
 
@@ -1587,10 +1808,10 @@ export default function LeafletMap({
 
   const choroplethLegendItems = useMemo(() => {
     if (!choroplethBreaks.length) return [];
-    const fmt = showSplcHateMap
-      ? (n: number) => String(Math.round(n))
-      : showHighIncomeHouseholds || showUnemployment || showPoverty
-        ? (n: number) => n.toFixed(1)
+    const fmt = fbiStateLayer
+      ? (n: number) => formatFbiRate(fbiStateLayer, n)
+      : showSplcHateMap
+        ? (n: number) => String(Math.round(n))
         : showIncome
           ? (n: number) => `$${Math.round(n).toLocaleString("en-US")}`
           : (n: number) => n.toFixed(1);
@@ -1613,10 +1834,29 @@ export default function LeafletMap({
     showPoverty,
     showSplcHateMap,
     showUnemployment,
+    fbiStateLayer,
   ]);
 
   /** National-level summary for the current choropleth metric (for popup above legend) */
   const nationalSummary = useMemo(() => {
+    if (fbiStateLayer) {
+      const allStates = Object.values(fbiStateByGeoid);
+      if (allStates.length === 0) return null;
+      const noneRecorded = allStates.filter((s) => fbiStateGrayReason(s) === "noneRecorded");
+      const states = allStates.filter((s) => fbiStateGrayReason(s) !== "noneRecorded");
+      const offenses = states.reduce((t, s) => t + s.offenses, 0);
+      const covered = states.reduce((t, s) => t + s.coveredPopulation, 0);
+      const population = allStates.reduce((t, s) => t + s.population, 0);
+      const hidden = states.filter((s) => fbiStateGrayReason(s) === "lowCoverage").length;
+      return {
+        isFbiState: true as const,
+        offenses,
+        rate: covered ? (offenses / covered) * 100000 : 0,
+        coveragePct: population ? (covered / population) * 100 : 0,
+        hidden,
+        noneRecordedNames: noneRecorded.map((s) => s.name),
+      };
+    }
     if (showSplcHateMap) {
       const values = Array.from(choroplethValueByGeoid.values()).filter(
         (v) => typeof v === "number" && !Number.isNaN(v)
@@ -1666,7 +1906,25 @@ export default function LeafletMap({
     showPoverty,
     showUnemployment,
     showSplcHateMap,
+    fbiStateLayer,
+    fbiStateByGeoid,
   ]);
+
+  // State outlines sit above the choropleth and receive the click. Read the
+  // latest layer here so a click updates the corner legend instead of zooming.
+  const fbiClickRef = useRef<{
+    layer: FbiStateOffenseLayer | null;
+    byGeoid: Record<string, FbiStateOffenseSummary>;
+    year: string;
+    nationalRate: number | null;
+  }>({ layer: null, byGeoid: {}, year: "", nationalRate: null });
+  fbiClickRef.current = {
+    layer: fbiStateLayer,
+    byGeoid: fbiStateByGeoid,
+    year: fbiState?.year ?? "",
+    nationalRate:
+      nationalSummary && "isFbiState" in nationalSummary ? nationalSummary.rate : null,
+  };
 
   /** Track when the user moves/zooms away from the default launch view */
   useEffect(() => {
@@ -1745,6 +2003,10 @@ export default function LeafletMap({
       const name = String(feature.properties?.NAME ?? "Unknown");
       const geoid = String(feature.properties?.GEOID ?? "");
       const value = choroplethValueByGeoid.get(geoid);
+      if (fbiStateLayer) {
+        (layer as L.Path).unbindTooltip();
+        return;
+      }
       const isAgeOnly =
         selectedRaceCensusId === "all" && selectedAgeGroupId != null;
       const isSexView = selectedSexId != null;
@@ -1795,6 +2057,9 @@ export default function LeafletMap({
       showUnemployment,
       unemploymentPeriod,
       showSplcHateMap,
+      fbiStateLayer,
+      fbiStateByGeoid,
+      fbiState,
     ]
   );
 
@@ -1824,11 +2089,26 @@ export default function LeafletMap({
           }
         },
         mouseout: () => {
+          const geoid = String(feature.properties?.GEOID ?? "");
+          if (fbiStateLayer && fbiSelectedRef.current === geoid) {
+            (layer as L.Path).setStyle({
+              weight: 1,
+              color: "#1ea7ff",
+              fillOpacity: 0.8,
+            });
+            return;
+          }
           applyChoroplethBaseStyle(layer, feature);
+        },
+        click: (e: L.LeafletMouseEvent) => {
+          if (!fbiStateLayer) return;
+          L.DomEvent.stop(e);
+          const geoid = String(feature.properties?.GEOID ?? "");
+          setFbiSelectedGeoid((current) => (current === geoid ? null : geoid));
         },
       });
     },
-    [applyChoroplethBaseStyle, updateChoroplethTooltip]
+    [applyChoroplethBaseStyle, updateChoroplethTooltip, fbiStateLayer]
   );
 
   useEffect(() => {
@@ -1876,7 +2156,27 @@ export default function LeafletMap({
     if (!choroplethLayerRef.current) return;
     choroplethLayerRef.current.setStyle(choroplethStyle);
     choroplethLayerRef.current.eachLayer((layer) => updateChoroplethTooltip(layer));
-  }, [choroplethStyle, updateChoroplethTooltip]);
+    if (fbiStateLayer && fbiSelectedGeoid && choroplethLayerRef.current) {
+      choroplethLayerRef.current.eachLayer((layer) => {
+        const feature = (layer as L.Path & { feature?: Feature<Geometry, GeoJsonProperties> }).feature;
+        const geoid = String(feature?.properties?.GEOID ?? "");
+        if (geoid === fbiSelectedGeoid) {
+          (layer as L.Path).setStyle({ weight: 1, color: "#1ea7ff", fillOpacity: 0.8 });
+        }
+      });
+    }
+  }, [choroplethStyle, updateChoroplethTooltip, fbiStateLayer, fbiSelectedGeoid]);
+
+  useEffect(() => {
+    setFbiSelectedGeoid(null);
+    mapRef.current?.closePopup();
+    if (!fbiStateLayer) {
+      stateOutlineRef.current?.eachLayer((outline) => {
+        (outline as L.Path).unbindPopup();
+        (outline as L.Path).closePopup();
+      });
+    }
+  }, [fbiStateLayer]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1899,7 +2199,11 @@ export default function LeafletMap({
   useEffect(() => {
     const el = choroplethLegendElRef.current;
     if (!el) return;
-    if (!choroplethVisible || !choroplethLegendItems.length) {
+    if (
+      !choroplethVisible ||
+      !choroplethLegendItems.length ||
+      showBreastCancerIncidence
+    ) {
       el.style.display = "none";
       return;
     }
@@ -1907,7 +2211,9 @@ export default function LeafletMap({
     const isAgeOnly =
       selectedRaceCensusId === "all" && selectedAgeGroupId != null;
     const isSexView = selectedSexId != null;
-    const metricLabel = showSplcHateMap
+    const metricLabel = fbiStateLayer
+      ? fbiStateLayer.label
+      : showSplcHateMap
       ? SPLC_HATE_MAP_LABEL
       : showHighIncomeHouseholds
         ? `Households earning $200,000 or more (${highIncomeDataYear ?? "most recent"})`
@@ -1927,7 +2233,7 @@ export default function LeafletMap({
           : isSexView
             ? CHOROPLETH_METRICS[selectedSexId === "male" ? "pct_male" : "pct_female"].label
             : CHOROPLETH_METRICS[choroplethMetric].label;
-    const unit = showSplcHateMap
+    const unit = showSplcHateMap || fbiStateLayer
       ? ""
       : showUnemployment || showHighIncomeHouseholds || showPoverty
         ? "%"
@@ -1953,6 +2259,7 @@ export default function LeafletMap({
       )
       .join("");
     const formatRangeBound = (value: number) => {
+      if (fbiStateLayer) return formatFbiRate(fbiStateLayer, value);
       if (showSplcHateMap) return String(Math.round(value));
       if (showHighIncomeHouseholds || showUnemployment || showPoverty) {
         return `${value.toFixed(1)}%`;
@@ -1992,9 +2299,24 @@ export default function LeafletMap({
             : "";
 
     el.innerHTML = `
+      ${
+        fbiStateLayer
+          ? fbiStateSelectionHtml({
+              summary: fbiSelectedGeoid ? fbiStateByGeoid[fbiSelectedGeoid] ?? null : null,
+              year: fbiState?.year ?? "",
+              nationalRate:
+                nationalSummary && "isFbiState" in nationalSummary && nationalSummary.isFbiState
+                  ? nationalSummary.rate
+                  : null,
+              layer: fbiStateLayer,
+            })
+          : ""
+      }
       ${nationalPopupHtml}
       <div style="font-weight:600;font-size:11px;margin-bottom:4px;opacity:0.9;">${
-        showSplcHateMap
+        fbiStateLayer
+          ? fbiStateLayer.legendHeading
+          : showSplcHateMap
           ? "State aggregates (tabular import)"
           : showUnemployment
             ? "BLS Local Area Unemployment Statistics"
@@ -2033,6 +2355,11 @@ export default function LeafletMap({
     unemploymentPeriod,
     activeChoroplethColors,
     showSplcHateMap,
+    fbiStateLayer,
+    fbiState,
+    fbiStateByGeoid,
+    fbiSelectedGeoid,
+    showBreastCancerIncidence,
   ]);
 
   /** base map threshold for zoom/clickl */
@@ -2085,6 +2412,19 @@ export default function LeafletMap({
       if (pinDropMode) {
         return;
       }
+      (layer as L.Path).unbindPopup();
+      const fbi = fbiClickRef.current;
+      if (fbi.layer) {
+        if (e.originalEvent) L.DomEvent.stop(e.originalEvent);
+        L.DomEvent.stop(e);
+        const geoid = String(
+          (feature as { id?: unknown }).id ?? feature.properties?.GEOID ?? ""
+        ).padStart(2, "0");
+        if (!geoid || geoid === "00") return;
+        setFbiSelectedGeoid((current) => (current === geoid ? null : geoid));
+        mapRef.current?.closePopup();
+        return;
+      }
       // stop bubbling to map click handler
       if (e.originalEvent) L.DomEvent.stop(e.originalEvent);
       e.originalEvent?.stopPropagation?.();
@@ -2127,7 +2467,7 @@ export default function LeafletMap({
       });
     });
   };
-  
+
   return (
     <div
       ref={mapSectionRef}
@@ -2199,7 +2539,12 @@ export default function LeafletMap({
           ))}
 
         {contig48 && (
-          <GeoJSON data={contig48 as any} style={outlineStyle} onEachFeature={onEachState} />
+          <GeoJSON
+            ref={stateOutlineRef}
+            data={contig48 as any}
+            style={outlineStyle}
+            onEachFeature={onEachState}
+          />
         )}
 
         {pins.map((pin) => (
@@ -2227,9 +2572,6 @@ export default function LeafletMap({
           </Marker>
         ))}
 
-        {/* TESTING - State Markers with Homicide Data  */}
-        <HomicideMarkers murderCategory={murderCategory} murderAttribute={murderAttribute} showMurderData={showMurderData}></HomicideMarkers>
-
         {/* Oil spill incidents – shown when Oil Spills is selected in sidebar */}
         {showOilSpills && (
           <OilSpillMarkers
@@ -2238,6 +2580,12 @@ export default function LeafletMap({
             onDateRangeChange={onDateRangeChange}
           />
         )}
+        {showOilDrillingLocations && (
+          <OilDrillingMarkers setLoading={setLoading} />
+        )}
+        {showHeartDiseaseMortality && (
+          <HeartDiseaseMortalityMarkers setLoading={setLoading} />
+       )}
 
         {/* FEMA National Risk Index – county risk ratings, overall or for one hazard */}
         {showNationalRiskIndex && (
@@ -2325,8 +2673,28 @@ export default function LeafletMap({
           />
         )}
 
+        {/* Dams */}
+        {showDams && (
+          <DamMarkers
+            setLoading={setLoading}
+            selectedHazard={selectedDamHazard}
+            selectedYear={selectedDamYear}
+          />
+        )}
+
         {/* Noise pollution - loads image tile map for selected area */}
         {showNoisePollution && <NoisePollutionLayer/>}
+
+        {/* NASA satellite layers – raster tiles straight from NASA GIBS */}
+        {nasaLayerIds.length > 0 && (
+          <NasaLayers
+            layerIds={nasaLayerIds}
+            dateRanges={datasetRanges}
+            colors={datasetColors}
+            onDateRangeChange={onDateRangeChange}
+            setLoading={setLoading}
+          />
+        )}
 
         {/* Rural access to intercity transportation – county choropleth */}
         {showRuralAccess && (
@@ -2335,11 +2703,94 @@ export default function LeafletMap({
             onYearChange={onRuralAccessYearChange}
             setLoading={setLoading}
           />
-        )}        
-        
+        )}
+
+        {/* Suicide deaths per 100k – county choropleth */}
+        {showSuicideMap && (
+          <SuicideChoropleth
+            firearmOnly={suicideFirearmOnly}
+            setLoading={setLoading}
+            timelineRange={timelineRange}
+            onDateRangeChange={onDateRangeChange}
+          />
+        )}
+        {showBreastCancerIncidence && (
+          <BreastCancerIncidenceChoropleth />
+        )}
         {/* Waste treatment/disposal sites – fetches only for the state selected */}
         {showWasteTreatmentDisposal && (
           <WasteTreatmentDisposalMarkers selectedStateCode={clickedStateCode} setLoading={setLoading} />
+        )}
+
+        {/* Social: Poverty Rate */}
+        {showPovertyRate && (
+          <PovertyRateLayer
+            year={socialPovertyYear}
+            setLoading={setLoading}
+          />
+        )}
+
+        {/* Social: Median Household Income */}
+        {showMedianIncome && (
+          <MedianIncomeLayer
+            year={medianIncomeYear}
+            setLoading={setLoading}
+          />
+        )}
+
+        {/* Groundwater levels */}
+        {showGroundwaterLevels && (
+          <GroundwaterMarkers
+            setLoading={setLoading}
+            selectedYear={selectedGroundwaterYear}
+          />
+        )}
+
+        {/* Invasive species */}
+        {showInvasiveSpecies && (
+          <InvasiveSpeciesMarkers setLoading={setLoading} selectedYear={selectedInvasiveYear}/>
+        )}
+
+        {showInvasivePlants && (
+          <InvasivePlantMarkers
+            setLoading={setLoading}
+            selectedYear={selectedInvasiveYear}
+          />
+        )}
+
+        {showInvasiveInsects && (
+          <InvasiveInsectMarkers
+            setLoading={setLoading}
+            selectedYear={selectedInvasiveYear}
+          />
+        )}
+
+        {showInvasiveMammals && (
+          <InvasiveMammalMarkers
+            setLoading={setLoading}
+            selectedYear={selectedInvasiveYear}
+          />
+        )}
+
+        {showInvasiveReptiles && (
+          <InvasiveReptileMarkers
+            setLoading={setLoading}
+            selectedYear={selectedInvasiveYear}
+          />
+        )}
+
+        {showInvasiveBirds && (
+          <InvasiveBirdMarkers
+            setLoading={setLoading}
+            selectedYear={selectedInvasiveYear}
+          />
+        )}
+
+        {showInvasiveAmphibians && (
+          <InvasiveAmphibianMarkers
+            setLoading={setLoading}
+            selectedYear={selectedInvasiveYear}
+          />
         )}
 
         {/* GHG emissions – shown when GHG Emissions is selected in sidebar */}
@@ -2349,6 +2800,8 @@ export default function LeafletMap({
 
         {/* Data centers – shown when Data Centers is selected in sidebar */}
         {showDataCenters && <DataCenterMarkers setLoading={setLoading}/>}
+        {showBillionaires && <BillionaireMarkers setLoading={setLoading}/>}
+        {showSP500 && <SP500Markers setLoading={setLoading}/>}
 
         {/* EPA sites and selected boundaries use the shared environment layer toggle. */}
         {showSuperfundSites && <SuperfundMarkers sidebarOffsetPx={sidebarOffsetPx} pinDropMode={pinDropMode} />}
@@ -2387,13 +2840,11 @@ export default function LeafletMap({
           timelineRange={markerTimelineRange}
           onDateRangeChange={onDateRangeChange}
         />
+        <PoliceShootings show={showPoliceShootings} setLoading={setLoading} />
 
         {showAlprCameras && (
           <AlprCameraMarkers flockOnly={alprFlockOnly} setLoading={setLoading} />
         )}
-
-        {/* TESTING - State markers with arrest data */}
-        <ArrestMarkers arrestCategory={arrestCategory} showArrestData={showArrestData}></ArrestMarkers>
 
         {/* Reuses state boundaries for the clickable Home Invasions heat map. */}
         <HomeInvasionMarkers
@@ -2403,7 +2854,7 @@ export default function LeafletMap({
           pinDropMode={pinDropMode}
         />
 
-        <MissingPersons 
+        <MissingPersons
           showMissingPersonsData={showMissingPersonsData}
           timelineRange={markerTimelineRange}
           onDateRangeChange={onDateRangeChange}
@@ -2417,9 +2868,20 @@ export default function LeafletMap({
           />
         )}
 
+        {showKidnappings && (
+          <KidnappingMarkers
+            setLoading={setLoading}
+            timelineRange={timelineRange}
+            onDateRangeChange={onDateRangeChange}
+          />
+        )}
+
         <ConsentAge showConsentAgeData={showConsentAgeData}></ConsentAge>
+        {showArsonData && <ArsonMap />}
 
         <ZoomControl position="topright" />
+        {/* right column under the zoom buttons: legends, then the sponsored unit */}
+        <MapRail ad={rightRailAd} />
       </MapContainer>
 
       {/* Boxes made for Hawaii and Alaska in bottom left corner - locked to map container */}

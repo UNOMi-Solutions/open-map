@@ -41,6 +41,15 @@
     const intervalLabel = intervalNames[interval] || '';
     document.getElementById('plan-name').textContent =
       (planLabel + ' ' + intervalLabel).trim();
+
+    // Older checkouts land on this page. Send them home with the session id
+    // so the app can record the plan on the account.
+    const sessionId = params.get('session_id');
+    if (sessionId) {
+      const next = new URL('/', location.origin);
+      next.searchParams.set('checkout_session_id', sessionId);
+      setTimeout(() => location.replace(next.toString()), 1200);
+    }
   </script>
 </body>
 </html>

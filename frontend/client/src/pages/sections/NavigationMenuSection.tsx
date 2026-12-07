@@ -15,6 +15,18 @@ import {
 } from "@/components/ui/LeafletMap";
 
 import { CENSUS_AGE_GROUPS } from "@/lib/census-age-groups";
+import { FBI_STATE_MIN_COVERAGE_PCT } from "@/lib/fbiStateOffenses";
+import { HOMICIDE_LAYER_ID, HOMICIDE_NOTE } from "@/lib/homicide";
+import { ARRESTS_LAYER_ID, ARRESTS_NOTE } from "@/lib/arrests";
+import { SHOPLIFTING_LAYER_ID } from "@/lib/shoplifting";
+import { RAPE_LAYER_ID, RAPE_UNDERREPORTING_NOTE } from "@/lib/rape";
+import {
+  HUMAN_TRAFFICKING_LAYER_ID,
+  HUMAN_TRAFFICKING_UNDERREPORTING_NOTE,
+} from "@/lib/humanTrafficking";
+import { SUICIDE_FIREARM_LAYER_ID, SUICIDE_LAYER_ID } from "@/lib/suicide";
+import { KIDNAPPINGS_LAYER_ID, KIDNAPPINGS_NOTE } from "@/lib/kidnappings";
+import { NASA_GROUPS, NASA_LAYERS, NASA_PREFIX } from "@/lib/nasaLayers";
 import {
   INCIDENT_MENU_ID,
   INCIDENT_TYPE_IDS,
@@ -34,18 +46,9 @@ interface NavigationMenuSectionProps {
 
   showPoliceKillingData: boolean;
   onTogglePoliceKillingData: () => void;
+  showPoliceShootings: boolean;
+  onTogglePoliceShootings: () => void;
 
-  showMurderData: boolean;
-  murderCategory: string;
-  setMurderCategory: (value: string) => void;
-  murderAttribute: string;
-  setMurderAttribute: (value: string) => void;
-  onToggleMurderData: () => void;
-
-  showArrestData: boolean;
-  arrestCategory: string;
-  setArrestCategory: (value: string) => void;
-  onToggleArrestData: () => void;
   onSetChoroplethActive: (active: boolean) => void;
 
   showHomeInvasionData: boolean;
@@ -60,10 +63,25 @@ interface NavigationMenuSectionProps {
   onToggleConsentAgeData: () => void;
   selectedLayers?: string[];
   onLayerToggle?: (layerId: string, checked: boolean) => void;
+
+  socialPovertyYear: number;
+  onSocialPovertyYearChange: (year: number) => void;
+  medianIncomeYear: number;
+  onMedianIncomeYearChange: (year: number) => void;
+  selectedDamHazard: string;
+  onSelectedDamHazardChange: (hazard: string) => void;
+  selectedDamYear: string;
+  onSelectedDamYearChange: (year: string) => void;
+
+  selectedGroundwaterYear: string;
+  onSelectedGroundwaterYearChange: (year: string) => void;
+  selectedInvasiveYear: string;
+  onSelectedInvasiveYearChange: (year: string) => void;
   povertyYear: number | null;
   povertyLatestYear: number | null;
   povertyAvailableYears: number[];
   onPovertyYearChange: (year: number | null) => void;
+
   selectedAgeGroupId: string | null;
   onSelectedAgeGroupChange: (ageGroupId: string | null) => void;
   selectedRaceCensusId: string;
@@ -89,18 +107,9 @@ export const NavigationMenuSection = ({
 
   showPoliceKillingData,
   onTogglePoliceKillingData,
+  showPoliceShootings,
+  onTogglePoliceShootings,
 
-  showMurderData,
-  murderCategory,
-  setMurderCategory,
-  murderAttribute,
-  setMurderAttribute,
-  onToggleMurderData,
-
-  showArrestData,
-  arrestCategory,
-  setArrestCategory,
-  onToggleArrestData,
   onSetChoroplethActive,
 
   showHomeInvasionData,
@@ -115,10 +124,25 @@ export const NavigationMenuSection = ({
   onToggleConsentAgeData,
   selectedLayers = [],
   onLayerToggle,
+
+  socialPovertyYear,
+  onSocialPovertyYearChange,
+  medianIncomeYear,
+  onMedianIncomeYearChange,
+  selectedDamHazard,
+  onSelectedDamHazardChange,
+  selectedDamYear,
+  onSelectedDamYearChange,
+
+  selectedGroundwaterYear,
+  onSelectedGroundwaterYearChange,
+  selectedInvasiveYear,
+  onSelectedInvasiveYearChange,
   povertyYear,
   povertyLatestYear,
   povertyAvailableYears,
   onPovertyYearChange,
+
   selectedAgeGroupId,
   onSelectedAgeGroupChange,
   selectedRaceCensusId,
@@ -136,9 +160,12 @@ export const NavigationMenuSection = ({
 
   const environmentItems: LayerOption[] = [
     { id: "oil-spills", label: "Oil Spills" },
+    { id: "oil-drilling-locations", label: "Oil Drilling Locations" },
     { id: "data-centers", label: "Data Centers" },
     { id: "national-risk-index", label: "Disaster Risk (FEMA NRI)" },
     { id: INCIDENT_MENU_ID, label: "Natural Disaster Incidents" },
+    { id: "air-quality", label: "Air Quality" },
+    { id: "dams", label: "Dams" },
     { id: "ghg-emissions", label: "GHG Emissions" },
     { id: "waste-treatment-disposal", label: "Waste Treatment & Disposal" },
     // Superfund is the EPA-backed subset of the requested Toxic Area datapoint.
@@ -149,8 +176,10 @@ export const NavigationMenuSection = ({
     { id: "fracking-locations", label: "Fracking Locations" },
     { id: "industrial-runoff", label: "Industrial Runoff — Water Releases" },
     { id: "toxic-water-supply", label: "Toxic Water Supply — Health Violations" },
+    { id: "groundwater-levels", label: "Groundwater Levels" },
+    { id: "invasive-species-group", label: "Invasive Species" },
     { id: "noise-pollution", label: "Noise Pollution (Transportation)" },
-    
+
     // { id: "toxic-spills", label: "Toxic Spills" },
     // { id: "toxic-area", label: "Toxic Area" },
   ];
@@ -159,7 +188,7 @@ export const NavigationMenuSection = ({
     ...PATH_INCIDENT_LAYERS.map(({ id, label }) => ({ id, label })),
     ...STORM_INCIDENT_LAYERS.map(({ id, label }) => ({ id, label })),
     ...POINT_INCIDENT_LAYERS.map(({ id, label }) => ({ id, label })),
-    
+
     // { id: "toxic-spills", label: "Toxic Spills" },
     // { id: "toxic-area", label: "Toxic Area" },
   ];
@@ -354,6 +383,128 @@ export const NavigationMenuSection = ({
               </div>
             )}
 
+                        {/* Dams filters */}
+                        {item.id === "dams" && selectedLayers.includes("dams") && (
+              <div className="ml-8 mt-2 mb-2 space-y-2">
+                <div>
+                  <label className="text-white text-[12px] font-normal [font-family:'Futura PT'] mr-2">
+                    Hazard:
+                  </label>
+                  <select
+                    value={selectedDamHazard}
+                    onChange={(e) => onSelectedDamHazardChange(e.target.value)}
+                    className="bg-white text-black text-[12px] rounded px-2 py-1"
+                  >
+                    <option value="all">All Hazards</option>
+                    <option value="High">High</option>
+                    <option value="Significant">Significant</option>
+                    <option value="Low">Low</option>
+                  </select>
+                </div>
+
+                  <div>
+                    <label className="text-white text-[12px] font-normal [font-family:'Futura PT'] mr-2">
+                      Year:
+                    </label>
+                    <select
+                      value={selectedDamYear}
+                      onChange={(e) => onSelectedDamYearChange(e.target.value)}
+                      className="bg-white text-black text-[12px] rounded px-2 py-1"
+                    >
+                      <option value="all">All Years</option>
+                      {Array.from(
+                        { length: new Date().getFullYear() - 1800 + 1 },
+                        (_, i) => new Date().getFullYear() - i
+                      ).map((year) => (
+                        <option key={year} value={year}>
+                          {year}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+            {item.id === "groundwater-levels" &&
+              selectedLayers.includes("groundwater-levels") && (
+                <div className="ml-6 mt-2 mb-2">
+                  <span className="text-white/70 text-[11px] block mb-1 [font-family:'Futura PT']">
+                    Year:
+                  </span>
+                  <select
+                    value={selectedGroundwaterYear}
+                    onChange={(e) =>
+                      onSelectedGroundwaterYearChange(e.target.value)
+                    }
+                    className="bg-white text-black text-[11px] rounded px-2 py-1"
+                  >
+                    <option value="all">All Years</option>
+                    {Array.from(
+                      { length: new Date().getFullYear() - 1970 + 1 },
+                      (_, i) => new Date().getFullYear() - i
+                    ).map((year) => (
+                      <option key={year} value={year}>
+                        {year}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+            {item.id === "invasive-species-group" &&
+              selectedLayers.includes("invasive-species-group") && (
+                <div className="ml-6 mt-2 mb-2">
+                  <span className="text-white/70 text-[11px] block mb-1 [font-family:'Futura PT']">
+                    Year:
+                  </span>
+
+                  <select
+                    value={selectedInvasiveYear}
+                    onChange={(e) =>
+                      onSelectedInvasiveYearChange(e.target.value)
+                    }
+                    className="bg-white text-black text-[11px] rounded px-2 py-1 mb-2"
+                  >
+                    <option value="all">All Years</option>
+                    {Array.from(
+                      { length: new Date().getFullYear() - 1970 + 1 },
+                      (_, i) => new Date().getFullYear() - i
+                    ).map((year) => (
+                      <option key={year} value={year}>
+                        {year}
+                      </option>
+                    ))}
+                  </select>
+
+                  {[
+                    ["invasive-species", "Aquatic"],
+                    ["invasive-plants", "Plants"],
+                    ["invasive-insects", "Insects"],
+                    ["invasive-reptiles", "Reptiles"],
+                    ["invasive-birds", "Birds"],
+                    ["invasive-amphibians", "Amphibians"],
+                    ["invasive-mammals", "Mammals"],
+                  ].map(([id, label]) => (
+                    <div key={id} className="flex items-center mt-1.5">
+                      <Checkbox
+                        id={id}
+                        className="h-3.5 w-3.5 border border-white/60 bg-white/10 text-white"
+                        checked={selectedLayers.includes(id)}
+                        onCheckedChange={(checked) =>
+                          onLayerToggle?.(id, checked === true)
+                        }
+                      />
+                      <label
+                        htmlFor={id}
+                        className="ml-2 text-white/90 text-[11px] leading-[100%] [font-family:'Futura PT']"
+                      >
+                        {label}
+                      </label>
+                    </div>
+                  ))}
+                </div>
+              )}
+
             {renderSubFilters(item.id, subFilters)}
           </div>
         ),
@@ -413,6 +564,8 @@ export const NavigationMenuSection = ({
       id: "most-racist",
       label: "SPLC hate & antigovernment groups (by state HQ)",
     },
+    { id: "poverty-rate", label: "Poverty Rate" },
+    { id: "median-income", label: "Median Household Income" },
   ];
 
   // Census category items
@@ -434,8 +587,7 @@ export const NavigationMenuSection = ({
 
   // Crime items
   const crimeItems = [
-    // { id: "homicide", label: "Homicide"},
-    // { id: "arrests", label: "Arrests" }
+    { id: "arson", label: "Arson" },
   ];
 
   const politicalTopics = [
@@ -511,9 +663,9 @@ export const NavigationMenuSection = ({
   const sexSectionDisabled = hasRaceSelection || hasAgeSelection;
 
   return (
-    <div className="absolute inset-0 w-full">
+    <div className="absolute inset-0 flex w-full flex-col">
       <div className="absolute inset-0 bg-[#06012A]/80 pointer-events-none" />
-      <div className="relative z-10">
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col">
       {/* OpenMap Logo */}
       <div className="flex justify-center pt-7">
         <img
@@ -554,7 +706,8 @@ export const NavigationMenuSection = ({
         </button>
       </div>
 
-      <div className="mt-12 px-12 overflow-y-auto overscroll-contain">
+      {/* fills the space under the search box; only the accordion list below scrolls */}
+      <div className="mt-12 flex min-h-0 flex-1 flex-col px-12">
         <h2 className="text-[17px] text-white font-semibold font-futura leading-[100%] text-center">
           Search Categories
         </h2>
@@ -581,10 +734,7 @@ export const NavigationMenuSection = ({
           </button>
         </div>
       {/* Scrollable accordion area */}
-      <div 
-        className="mt-8 ml-6 mr-6 pr-4 overflow-y-auto overscroll-contain"
-        style={{ maxHeight: "calc(100vh - 260px)" }}
-      >
+      <div className="mt-8 ml-6 mr-6 min-h-0 flex-1 overflow-y-auto overscroll-contain pb-6 pr-4">
         <Accordion type="multiple" className="w-full">
         <AccordionItem value="environment" className="border-0">
           <AccordionTrigger className="py-3 hover:no-underline accordion-trigger">
@@ -597,6 +747,32 @@ export const NavigationMenuSection = ({
           </AccordionTrigger>
           <AccordionContent className="pt-0 pb-0">
             {renderLayerList(environmentItems, environmentSubFilters)}
+          </AccordionContent>
+        </AccordionItem>
+        <AccordionItem value="satellite" className="border-0">
+          <AccordionTrigger className="py-3 hover:no-underline accordion-trigger">
+            <div className="flex items-center">
+              <ChevronRight className="accordion-arrow" />
+              <span className="text-[20.15px] text-white font-normal font-futura leading-[100%]">
+                Satellite (NASA)
+              </span>
+            </div>
+          </AccordionTrigger>
+          <AccordionContent className="pt-0 pb-0">
+            {NASA_GROUPS.map((group) => (
+              <div key={group} className="mb-2">
+                <span className="ml-4 text-white/70 text-[11px] block mt-2 [font-family:'Futura PT']">
+                  {group}
+                </span>
+                {renderLayerList(
+                  NASA_LAYERS.filter((l) => l.group === group).map((l) => ({
+                    id: NASA_PREFIX + l.id,
+                    label: l.title,
+                  })),
+                  {},
+                )}
+              </div>
+            ))}
           </AccordionContent>
         </AccordionItem>
         <AccordionItem value="transportation" className="border-0">
@@ -640,86 +816,44 @@ export const NavigationMenuSection = ({
           </AccordionTrigger>
           <AccordionContent className="pt-0 pb-0">
             <div className="ml-4">
-              <div className="mt-2 flex items-center left">
+              {crimeItems.map((item) => (
+                <div key={item.id} className="mt-2 flex items-center">
+                  <Checkbox
+                    id={item.id}
+                    checked={selectedLayers.includes(item.id)}
+                    onCheckedChange={(checked) =>
+                      onLayerToggle?.(item.id, checked === true)
+                    }
+                    className="h-4 w-4 border border-white/70 bg-white/10 text-white"
+                  />
+                  <label
+                    htmlFor={item.id}
+                    className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura PT']"
+                  >
+                    {item.label}
+                  </label>
+                </div>
+              ))}
+
+              <div className="mt-2 flex items-center">
                 <Checkbox
-                  id="murder-data"
-                  checked={showMurderData}
-                  onCheckedChange={() =>
-                    onToggleMurderData()
-                  }                  
+                  id={HOMICIDE_LAYER_ID}
                   className="h-4 w-4 border border-white/70 bg-white/10 text-white"
+                  checked={selectedLayers.includes(HOMICIDE_LAYER_ID)}
+                  onCheckedChange={(checked) => onLayerToggle?.(HOMICIDE_LAYER_ID, checked === true)}
                 />
-
-                <span className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura_PT_Book]">
+                <label
+                  htmlFor={HOMICIDE_LAYER_ID}
+                  className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura_PT_Book]"
+                >
                   Homicide
-                </span>
-                
+                </label>
               </div>
-
-                  { (showMurderData) ? <>
-                  <select
-                    className="w-full max-w-[240px] rounded-md border border-white/70 bg-white/10 text-white text-[11px] px-2 py-1 mt-2 outline-none focus:ring-1 focus:ring-white/40 focus:border-white"
-                    onChange={(e) => {
-                        setMurderCategory(
-                          e.target.value as string
-                        );
-                        if(e.target.value == "offense") {
-                          setMurderAttribute("weapons");
-                        } else {
-                          setMurderAttribute("age");
-                        }
-                      }
-                    }
-                  >
-                      <option className="text-black" value="victim">
-                        Victim
-                      </option>
-                      <option className="text-black" value="offender">
-                        Offender
-                      </option>
-                      <option className="text-black" value="offense">
-                        Offense
-                      </option>
-                  </select>
-
-                  <select
-                    className="w-full max-w-[240px] rounded-md border border-white/70 bg-white/10 text-white text-[11px] px-2 py-1 mt-2 outline-none focus:ring-1 focus:ring-white/40 focus:border-white"
-                    onChange={(e) =>
-                      setMurderAttribute(
-                        e.target.value as string
-                      )
-                    }
-                  >
-
-                      { (murderCategory != "offense") ? 
-                      <>
-                        <option className="text-black" value="age">
-                          Age
-                        </option>
-                        <option className="text-black" value="race">
-                          Race
-                        </option>
-                        <option className="text-black" value="sex">
-                          Sex
-                        </option>
-                        <option className="text-black" value="ethnicity">
-                          Ethnicity
-                        </option>
-                      </>
-                   : <>
-                        <option className="text-black" value="weapons">
-                          Weapons
-                        </option>
-                        <option className="text-black" value="circumstance">
-                          Circumstance
-                        </option>
-                        <option className="text-black" value="relationship">
-                          Relationship
-                        </option>
-                   </> }
-
-                  </select>
-                  </> : null }
+              {selectedLayers.includes(HOMICIDE_LAYER_ID) && (
+                <p className="ml-[31px] mt-1 text-[11px] text-white/60 leading-snug [font-family:'Futura PT']">
+                  {HOMICIDE_NOTE} Gray states have under {FBI_STATE_MIN_COVERAGE_PCT}% of residents covered by reporting agencies.
+                </p>
+              )}
             </div>
 
             {/* Controls the Home Invasions layer and reporting year. */}
@@ -766,47 +900,91 @@ export const NavigationMenuSection = ({
             </div>
 
             <div className="ml-4">
-              <div className="mt-2 flex items-center left">
+              <div className="mt-2 flex items-center">
                 <Checkbox
-                  id="arrest-data"
-                  checked={showArrestData}
-                  onCheckedChange={() =>
-                    onToggleArrestData()
-                  }                  
+                  id={ARRESTS_LAYER_ID}
                   className="h-4 w-4 border border-white/70 bg-white/10 text-white"
+                  checked={selectedLayers.includes(ARRESTS_LAYER_ID)}
+                  onCheckedChange={(checked) => onLayerToggle?.(ARRESTS_LAYER_ID, checked === true)}
                 />
-
-                <span className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura_PT_Book]">
+                <label
+                  htmlFor={ARRESTS_LAYER_ID}
+                  className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura_PT_Book]"
+                >
                   Arrests
-                </span>
+                </label>
               </div>
-                 { (showArrestData) ? <select
-                    className="w-full max-w-[240px] rounded-md border border-white/70 bg-white/10 text-white text-[11px] px-2 py-1 outline-none focus:ring-1 focus:ring-white/40 focus:border-white mt-2"
-                    onChange={(e) =>
-                      setArrestCategory(
-                        e.target.value as string
-                      )
-                    }
-                  >
-                      <option className="text-black" value="Arrestee Sex">
-                        Arrestee Sex
-                      </option>
-                      <option className="text-black" value="Offense Name">
-                        Offense Name
-                      </option>
-                      <option className="text-black" value="Offense Category">
-                        Offense Category
-                      </option>
-                      <option className="text-black" value="Offense Breakdown">
-                        Offense Breakdown
-                      </option>
-                      <option className="text-black" value="Male Arrests By Age">
-                        Male Arrests By Age
-                      </option>
-                      <option className="text-black" value="Female Arrests By Age">
-                        Female Arrests By Age
-                      </option>
-                  </select> : null }
+              {selectedLayers.includes(ARRESTS_LAYER_ID) && (
+                <p className="ml-[31px] mt-1 text-[11px] text-white/60 leading-snug [font-family:'Futura PT']">
+                  {ARRESTS_NOTE} Gray states have under {FBI_STATE_MIN_COVERAGE_PCT}% of residents covered by reporting agencies.
+                </p>
+              )}
+            </div>
+
+            <div className="ml-4">
+              <div className="mt-2 flex items-center">
+                <Checkbox
+                  id={SHOPLIFTING_LAYER_ID}
+                  className="h-4 w-4 border border-white/70 bg-white/10 text-white"
+                  checked={selectedLayers.includes(SHOPLIFTING_LAYER_ID)}
+                  onCheckedChange={(checked) => onLayerToggle?.(SHOPLIFTING_LAYER_ID, checked === true)}
+                />
+                <label
+                  htmlFor={SHOPLIFTING_LAYER_ID}
+                  className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura_PT_Book]"
+                >
+                  Shoplifting
+                </label>
+              </div>
+              {selectedLayers.includes(SHOPLIFTING_LAYER_ID) && (
+                <p className="ml-[31px] mt-1 text-[11px] text-white/60 leading-snug [font-family:'Futura PT']">
+                  FBI NIBRS, reports per 100k people. Gray states have under {FBI_STATE_MIN_COVERAGE_PCT}% of residents covered by reporting agencies.
+                </p>
+              )}
+            </div>
+
+            <div className="ml-4">
+              <div className="mt-2 flex items-center">
+                <Checkbox
+                  id={RAPE_LAYER_ID}
+                  className="h-4 w-4 border border-white/70 bg-white/10 text-white"
+                  checked={selectedLayers.includes(RAPE_LAYER_ID)}
+                  onCheckedChange={(checked) => onLayerToggle?.(RAPE_LAYER_ID, checked === true)}
+                />
+                <label
+                  htmlFor={RAPE_LAYER_ID}
+                  className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura_PT_Book]"
+                >
+                  Rape
+                </label>
+              </div>
+              {selectedLayers.includes(RAPE_LAYER_ID) && (
+                <p className="ml-[31px] mt-1 text-[11px] text-white/60 leading-snug [font-family:'Futura PT']">
+                  FBI, reported rapes per 100k people. {RAPE_UNDERREPORTING_NOTE} Gray states have under {FBI_STATE_MIN_COVERAGE_PCT}% of residents covered by reporting agencies.
+                </p>
+              )}
+            </div>
+
+            <div className="ml-4">
+              <div className="mt-2 flex items-center">
+                <Checkbox
+                  id={HUMAN_TRAFFICKING_LAYER_ID}
+                  className="h-4 w-4 border border-white/70 bg-white/10 text-white"
+                  checked={selectedLayers.includes(HUMAN_TRAFFICKING_LAYER_ID)}
+                  onCheckedChange={(checked) => onLayerToggle?.(HUMAN_TRAFFICKING_LAYER_ID, checked === true)}
+                />
+                <label
+                  htmlFor={HUMAN_TRAFFICKING_LAYER_ID}
+                  className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura_PT_Book]"
+                >
+                  Human Trafficking
+                </label>
+              </div>
+              {selectedLayers.includes(HUMAN_TRAFFICKING_LAYER_ID) && (
+                <p className="ml-[31px] mt-1 text-[11px] text-white/60 leading-snug [font-family:'Futura PT']">
+                  FBI NIBRS, commercial sex and forced labor offenses per 100k people. {HUMAN_TRAFFICKING_UNDERREPORTING_NOTE} Gray states have under {FBI_STATE_MIN_COVERAGE_PCT}% of residents covered by reporting agencies, or recorded no offenses under these codes.
+                </p>
+              )}
             </div>
 
             <div className="ml-4">
@@ -824,6 +1002,44 @@ export const NavigationMenuSection = ({
                   Missing Persons
                 </label>
               </div>
+            </div>
+
+            <div className="ml-4">
+              <div className="mt-2 flex items-center">
+                <Checkbox
+                  id={SUICIDE_LAYER_ID}
+                  className="h-4 w-4 border border-white/70 bg-white/10 text-white"
+                  checked={selectedLayers.includes(SUICIDE_LAYER_ID)}
+                  onCheckedChange={(checked) => onLayerToggle?.(SUICIDE_LAYER_ID, checked === true)}
+                />
+                <label
+                  htmlFor={SUICIDE_LAYER_ID}
+                  className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura_PT_Book]"
+                >
+                  Suicide
+                </label>
+              </div>
+              {selectedLayers.includes(SUICIDE_LAYER_ID) && (
+                <p className="ml-[31px] mt-1 text-[11px] text-white/60 leading-snug [font-family:'Futura PT']">
+                  CDC death certificates, deaths per 100k by county, 2019–present. Use the timeline to pick the year. Crisis support: call or text 988.
+                </p>
+              )}
+              {selectedLayers.includes(SUICIDE_LAYER_ID) && (
+                <div className="ml-6 mt-2 mb-1 flex items-center">
+                  <Checkbox
+                    id={SUICIDE_FIREARM_LAYER_ID}
+                    className="h-3.5 w-3.5 border border-white/60 bg-white/10 text-white"
+                    checked={selectedLayers.includes(SUICIDE_FIREARM_LAYER_ID)}
+                    onCheckedChange={(checked) => onLayerToggle?.(SUICIDE_FIREARM_LAYER_ID, checked === true)}
+                  />
+                  <label
+                    htmlFor={SUICIDE_FIREARM_LAYER_ID}
+                    className="ml-2 text-white/90 text-[11px] leading-[100%] [font-family:'Futura PT']"
+                  >
+                    Firearm suicides only
+                  </label>
+                </div>
+              )}
             </div>
 
             <div className="ml-4">
@@ -849,6 +1065,28 @@ export const NavigationMenuSection = ({
             </div>
 
             <div className="ml-4">
+              <div className="mt-2 flex items-center">
+                <Checkbox
+                  id={KIDNAPPINGS_LAYER_ID}
+                  className="h-4 w-4 border border-white/70 bg-white/10 text-white"
+                  checked={selectedLayers.includes(KIDNAPPINGS_LAYER_ID)}
+                  onCheckedChange={(checked) => onLayerToggle?.(KIDNAPPINGS_LAYER_ID, checked === true)}
+                />
+                <label
+                  htmlFor={KIDNAPPINGS_LAYER_ID}
+                  className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura_PT_Book]"
+                >
+                  Kidnappings
+                </label>
+              </div>
+              {selectedLayers.includes(KIDNAPPINGS_LAYER_ID) && (
+                <p className="ml-[31px] mt-1 text-[11px] text-white/60 leading-snug [font-family:'Futura PT']">
+                  {KIDNAPPINGS_NOTE} Circle size = victims.
+                </p>
+              )}
+            </div>
+
+            <div className="ml-4">
               <div className="mt-2 flex items-center left">
                 <Checkbox
                   id="police-killings"
@@ -863,7 +1101,17 @@ export const NavigationMenuSection = ({
                   Police Killings
                 </span>
               </div>
-              
+              <div className="mt-2 flex items-center">
+                <Checkbox
+                  id="fatal-police-shootings"
+                  checked={showPoliceShootings}
+                  onCheckedChange={onTogglePoliceShootings}
+                  className="h-4 w-4 border border-white/70 bg-white/10 text-white"
+                />
+                <label htmlFor="fatal-police-shootings" className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura_PT_Book]">
+                  Fatal Police Shootings
+                </label>
+              </div>
             </div>
 
             <div className="ml-4">
@@ -975,6 +1223,38 @@ export const NavigationMenuSection = ({
                     )}
                 </div>
               ))}
+              <div className="mt-1.5 flex items-center">
+                <Checkbox
+                  id="economics-billionaires"
+                  className="h-4 w-4 border border-white/70 bg-white/10 text-white"
+                  checked={selectedLayers.includes("billionaires")}
+                  onCheckedChange={(checked) =>
+                    onLayerToggle?.("billionaires", checked === true)
+                  }
+                />
+                <label
+                  htmlFor="economics-billionaires"
+                  className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura PT']"
+                >
+                  Billionaires
+                </label>
+              </div>
+              <div className="mt-1.5 flex items-center pb-2">
+                <Checkbox
+                  id="economics-sp500"
+                  className="h-4 w-4 border border-white/70 bg-white/10 text-white"
+                  checked={selectedLayers.includes("sp500")}
+                  onCheckedChange={(checked) =>
+                    onLayerToggle?.("sp500", checked === true)
+                  }
+                />
+                <label
+                  htmlFor="economics-sp500"
+                  className="ml-[15px] text-white text-[12px] font-normal leading-[100%] [font-family:'Futura PT']"
+                >
+                  S&amp;P 500 Companies
+                </label>
+              </div>
             </div>
           </AccordionContent>
         </AccordionItem>
@@ -1006,7 +1286,8 @@ export const NavigationMenuSection = ({
               </div>
 
               {socialMapItems.map((item) => (
-                <div key={item.id} className="mt-2 flex items-center">
+                <div key={item.id} className="mt-2">
+                  <div className="flex items-center">
                   <Checkbox
                     id={`social-${item.id}`}
                     checked={selectedLayers.includes(item.id)}
@@ -1021,6 +1302,45 @@ export const NavigationMenuSection = ({
                   >
                     {item.label}
                   </label>
+                </div>
+
+                  {item.id === "poverty-rate" &&
+                    selectedLayers.includes("poverty-rate") && (
+                      <div className="ml-8 mt-2">
+                        <label htmlFor="social-poverty-year" className="text-white text-xs mr-2">
+                          Year:
+                        </label>
+                        <select
+                          id="social-poverty-year"
+                          value={socialPovertyYear}
+                          onChange={(e) => onSocialPovertyYearChange(Number(e.target.value))}
+                          className="bg-slate-800 text-white rounded p-1 text-xs"
+                        >
+                          {[2025, ...Array.from({ length: 25 }, (_, i) => 2024 - i), 1999, 1998, 1997, 1995, 1993, 1989].map((year) => (
+                            <option key={year} value={year}>{year}</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                  {item.id === "median-income" &&
+                    selectedLayers.includes("median-income") && (
+                      <div className="ml-8 mt-2">
+                        <label htmlFor="median-income-year" className="text-white text-xs mr-2">
+                          Year:
+                        </label>
+                        <select
+                          id="median-income-year"
+                          value={medianIncomeYear}
+                          onChange={(e) => onMedianIncomeYearChange(Number(e.target.value))}
+                          className="bg-slate-800 text-white rounded p-1 text-xs"
+                        >
+                          {[2025, ...Array.from({length: 25}, (_, i) => 2024 - i), 1999, 1998, 1997, 1995, 1993, 1989].map((year) => (
+                            <option key={year} value={year}>{year}</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                 </div>
               ))}
             </div>

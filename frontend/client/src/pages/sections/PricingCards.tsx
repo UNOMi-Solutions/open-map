@@ -4,6 +4,7 @@ import {
   ApiError,
   changePlan,
   fetchSubscription,
+  getApiHeaders,
   type SubscriptionSummary,
 } from '@/lib/apiClient';
 interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
@@ -347,30 +348,51 @@ export default function PricingCards({
       );
       return;
     }
+    if (!userEmail) {
+      setNotice("Sign in again before choosing a plan.");
+      return;
+    }
     try {
       const base = window.location.origin;
       const apiURL = import.meta.env.VITE_API_LINK || "";
-      const apiKey = import.meta.env.VITE_API_DEV_KEY || "";
       const res = await fetch(`${apiURL}/api/v1/stripe/create-checkout-session`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": apiKey,
-        },
+        headers: getApiHeaders(),
         body: JSON.stringify({
           plan,
           interval,
-          customer_email: userEmail || "jkesana@asu.edu",
-          successUrl: `${base}/payment-success.html?session_id={CHECKOUT_SESSION_ID}&plan=${plan}&interval=${interval}`,
+          customer_email: userEmail,
+          successUrl: `${base}/?checkout_session_id={CHECKOUT_SESSION_ID}`,
           cancelUrl: `${base}/payment-cancelled.html`,
         }),
       });
       const data = await res.json();
+      if (res.status === 409 && data.code === "ALREADY_SUBSCRIBED") {
+        setSubscription((current) =>
+          current
+            ? { ...current, ...data, isPaid: true }
+            : {
+                plan: data.plan ?? null,
+                displayName: data.displayName || "Free Trial",
+                isPaid: true,
+                interval: data.interval ?? null,
+                status: data.status ?? null,
+                currentPeriodEnd: data.currentPeriodEnd ?? null,
+                cancelAtPeriodEnd: !!data.cancelAtPeriodEnd,
+              }
+        );
+        if (data.plan) onPlanChanged?.(data.plan);
+        setNotice("You're already subscribed. Your current plan is highlighted below.");
+        return;
+      }
       if (data.url) {
         window.location.href = data.url;
+        return;
       }
+      setNotice(data.error || "Could not start checkout. Please try again.");
     } catch (e) {
       console.error("Checkout error", e);
+      setNotice("Could not start checkout. Please try again.");
     }
   };
 
